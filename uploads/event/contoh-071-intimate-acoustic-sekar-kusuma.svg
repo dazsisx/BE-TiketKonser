@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000" role="img" aria-label="Intimate Acoustic: Sekar Kusuma">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#365314"/><stop offset="1" stop-color="#1A2E05"/></linearGradient></defs>
+<rect width="800" height="1000" fill="url(#g)"/><circle cx="181" cy="216" r="223" fill="#3F6212" opacity="0.55"/><circle cx="229" cy="363" r="130" fill="#3F6212" opacity="0.4"/><circle cx="400" cy="250" r="125" fill="#FDE047" opacity="0.9"/><rect x="250" y="268" width="300" height="6" fill="#1A2E05"/><rect x="250" y="290" width="300" height="9" fill="#1A2E05"/><rect x="250" y="312" width="300" height="12" fill="#1A2E05"/><rect x="250" y="334" width="300" height="15" fill="#1A2E05"/>
+<rect x="56" y="56" width="149" height="42" rx="21" fill="#FDE047"/>
+<text x="130.5" y="84" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="3" fill="#1F2937">AKUSTIK</text>
+<text x="744" y="86" text-anchor="end" font-family="Impact,'Arial Narrow',Arial,sans-serif" font-size="30" font-weight="800" letter-spacing="2" fill="#F7FEE7" opacity="0.85">DR STAR</text>
+<text x="56" y="429" font-family="Impact,'Arial Narrow',Arial,sans-serif" font-size="100" font-weight="800" fill="#F7FEE7">INTIMATE</text><text x="56" y="531" font-family="Impact,'Arial Narrow',Arial,sans-serif" font-size="100" font-weight="800" fill="#F7FEE7">ACOUSTIC:</text><text x="56" y="633" font-family="Impact,'Arial Narrow',Arial,sans-serif" font-size="100" font-weight="800" fill="#F7FEE7">SEKAR</text><text x="56" y="735" font-family="Impact,'Arial Narrow',Arial,sans-serif" font-size="100" font-weight="800" fill="#F7FEE7">KUSUMA</text>
+<text x="56" y="787" font-family="Arial,sans-serif" font-size="24" font-weight="700" letter-spacing="3" fill="#FDE047">SEKAR KUSUMA</text>
+<line x1="56" y1="852" x2="744" y2="852" stroke="#F7FEE7" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="9 9"/>
+<circle cx="0" cy="852" r="22" fill="#1A2E05"/><circle cx="800" cy="852" r="22" fill="#1A2E05"/>
+<text x="56" y="924" font-family="Impact,'Arial Narrow',Arial,sans-serif" font-size="60" font-weight="800" fill="#FDE047">13 AGU 2027</text>
+<text x="56" y="960" font-family="Arial,sans-serif" font-size="21" fill="#F7FEE7" opacity="0.85">18.30 WIB</text>
+<text x="744" y="904" text-anchor="end" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#F7FEE7">Gedung Kesenian Jakarta</text>
+<text x="744" y="934" text-anchor="end" font-family="Arial,sans-serif" font-size="20" fill="#F7FEE7" opacity="0.85">Jakarta</text>
+<text x="744" y="976" text-anchor="end" font-family="Arial,sans-serif" font-size="14" letter-spacing="2" fill="#F7FEE7" opacity="0.4">POSTER CONTOH</text>
+</svg>
