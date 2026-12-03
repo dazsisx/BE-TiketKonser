@@ -71,8 +71,12 @@ const validasiTiket = async (req, res) => {
     const pesanan = tiket.pesanan;
     const data = () => ringkasan(tiket, pesanan);
 
+    // Transaksi offline yang di-void berstatus 'ditolak' + dibatalkan_pada terisi: tampilkan sebagai "dibatalkan",
+    // bukan "belum lunas", supaya petugas gerbang tahu penyebab sebenarnya.
+    if (pesanan.dibatalkan_pada || tiket.status === 'dibatalkan') {
+      return kirim(res, 'dibatalkan', { data: data() });
+    }
     if (pesanan.status_bayar !== 'lunas') return kirim(res, 'belum_lunas');
-    if (tiket.status === 'dibatalkan') return kirim(res, 'dibatalkan', { data: data() });
     if (tiket.status === 'terpakai') {
       return kirim(res, 'sudah_digunakan', {
         pesan: `Tiket sudah digunakan pada ${new Date(tiket.digunakan_pada).toLocaleString('id-ID', {
@@ -118,4 +122,4 @@ const validasiTiket = async (req, res) => {
   }
 };
 
-module.exports = { validasiTiket };
+module.exports = { validasiTiket };

@@ -431,4 +431,5 @@ module.exports = {
   deleteEvent,
   tutupEvent,
   bukaEvent,
+  normalizeEvent, // dipakai offlineController (daftar event loket)
 };

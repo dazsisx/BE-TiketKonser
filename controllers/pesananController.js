@@ -234,7 +234,11 @@ const midtransNotification = async (req, res) => {
       (status === 'settlement' || (status === 'capture' && fraudAccepted)) &&
       pesanan.status_bayar === 'pending'
     ) {
-      await konfirmasiLunas(pesanan.id);
+      const { sudahLunas } = await konfirmasiLunas(pesanan.id);
+      // Pembelian di loket (offline) yang dibayar lewat Midtrans: kirim e-tiket ke email pembeli (jika diisi).
+      if (!sudahLunas && pesanan.order_type === 'offline') {
+        require('./offlineController').kirimEtiketJikaAda(pesanan.id).catch(() => {});
+      }
     } else if (status === 'expire' && pesanan.status_bayar === 'pending') {
       await tutupTanpaBayar(pesanan.id, 'kadaluarsa');
     } else if (
@@ -655,4 +659,4 @@ module.exports = {
   kirimOtpCekPembelian,
   verifikasiOtpCekPembelian,
   midtransNotification,
-};
+};

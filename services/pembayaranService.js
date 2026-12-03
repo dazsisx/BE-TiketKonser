@@ -65,4 +65,34 @@ const tutupTanpaBayar = (pesananId, statusAkhir, { transaction } = {}) => {
   });
 };
 
-module.exports = { konfirmasiLunas, tutupTanpaBayar };
+// Terapkan status transaksi dari gateway (aturan sama dengan webhook Midtrans).
+// Mengembalikan { hasil: 'lunas' | 'kadaluarsa' | 'ditolak' | 'tetap', barusanLunas }.
+// `barusanLunas` true hanya pada pemanggil yang benar-benar mengubah pesanan menjadi lunas,
+// jadi aman dipakai sebagai pemicu kirim e-tiket (webhook + polling tidak mengirim dua kali).
+const terapkanStatusGateway = async (pesananId, transactionStatus, fraudStatus) => {
+  const pesanan = await Pesanan.findByPk(pesananId);
+  if (!pesanan) throw httpError(404, 'Pesanan tidak ditemukan.');
+  if (pesanan.status_bayar !== 'pending') {
+    return { hasil: pesanan.status_bayar === 'lunas' ? 'lunas' : 'tetap', barusanLunas: false };
+  }
+
+  const bayar =
+    transactionStatus === 'settlement' ||
+    (transactionStatus === 'capture' && fraudStatus === 'accept');
+
+  if (bayar) {
+    const { sudahLunas } = await konfirmasiLunas(pesananId);
+    return { hasil: 'lunas', barusanLunas: !sudahLunas };
+  }
+  if (transactionStatus === 'expire') {
+    await tutupTanpaBayar(pesananId, 'kadaluarsa').catch(() => {});
+    return { hasil: 'kadaluarsa', barusanLunas: false };
+  }
+  if (transactionStatus === 'cancel' || transactionStatus === 'deny') {
+    await tutupTanpaBayar(pesananId, 'ditolak').catch(() => {});
+    return { hasil: 'ditolak', barusanLunas: false };
+  }
+  return { hasil: 'tetap', barusanLunas: false };
+};
+
+module.exports = { konfirmasiLunas, tutupTanpaBayar, terapkanStatusGateway };

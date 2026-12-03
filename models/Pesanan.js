@@ -1,4 +1,4 @@
-const { DataTypes } = require('sequelize');
+const { DataTypes, Op } = require('sequelize');
 const sequelize = require('../config/database');
 
 const Pesanan = sequelize.define('Pesanan', {
@@ -99,8 +99,44 @@ const Pesanan = sequelize.define('Pesanan', {
     type: DataTypes.STRING(150),
     allowNull: true,
   },
+  // ----- Admin Offline (lihat migrations/20261201_offline_batal_metode_bayar.sql) -----
+  // tunai | midtrans. NULL untuk pesanan online lama.
+  metode_bayar: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+    validate: {
+      isIn: { args: [['tunai', 'midtrans']], msg: 'Metode bayar tidak valid' },
+    },
+  },
+  // Pembatalan (void) transaksi. Pesanan batal memakai status_bayar 'ditolak' + dibatalkan_pada terisi.
+  dibatalkan_oleh: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: { model: 'users', key: 'id' },
+  },
+  dibatalkan_pada: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  alasan_batal: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
+  // Kunci dari header Idempotency-Key: kirim ulang permintaan yang sama tidak membuat transaksi baru.
+  idempotency_key: {
+    type: DataTypes.STRING(64),
+    allowNull: true,
+  },
 }, {
   tableName: 'pesanan',
+  indexes: [
+    {
+      name: 'pesanan_idem_key_unique',
+      unique: true,
+      fields: ['dibuat_oleh', 'idempotency_key'],
+      where: { idempotency_key: { [Op.ne]: null } },
+    },
+  ],
 });
 
-module.exports = Pesanan;
+module.exports = Pesanan;

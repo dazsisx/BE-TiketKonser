@@ -8,6 +8,8 @@ const PasswordResetOtp = require('./PasswordResetOtp');
 const CekPesananOtp = require('./CekPesananOtp');
 const Tiket = require('./Tiket');
 const Wishlist = require('./Wishlist');
+const EventPetugas = require('./EventPetugas');
+const ShiftKasir = require('./ShiftKasir');
 
 // ===== RELASI =====
 
@@ -47,6 +49,17 @@ Wishlist.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 Event.hasMany(Wishlist, { foreignKey: 'event_id', as: 'wishlist' });
 Wishlist.belongsTo(Event, { foreignKey: 'event_id', as: 'event' });
 
+// Event <-> User lewat penugasan petugas loket (tabel event_petugas)
+Event.hasMany(EventPetugas, { foreignKey: 'event_id', as: 'penugasan', onDelete: 'CASCADE' });
+EventPetugas.belongsTo(Event, { foreignKey: 'event_id', as: 'event' });
+EventPetugas.belongsTo(User, { foreignKey: 'user_id', as: 'petugas' });
+EventPetugas.belongsTo(User, { foreignKey: 'dibuat_oleh', as: 'penugas' });
+User.hasMany(EventPetugas, { foreignKey: 'user_id', as: 'penugasan' });
+
+// User -> ShiftKasir (shift kasir petugas loket)
+User.hasMany(ShiftKasir, { foreignKey: 'user_id', as: 'shift' });
+ShiftKasir.belongsTo(User, { foreignKey: 'user_id', as: 'petugas' });
+
 module.exports = {
   sequelize,
   User,
@@ -58,4 +71,6 @@ module.exports = {
   PasswordResetOtp,
   CekPesananOtp,
   Wishlist,
-};
+  EventPetugas,
+  ShiftKasir,
+};
