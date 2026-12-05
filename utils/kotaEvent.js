@@ -39,6 +39,10 @@ const TEBAKAN = [
   ['batam', 'Batam'],
   ['manado', 'Manado'],
   ['pontianak', 'Pontianak'],
+  ['banjarmasin', 'Banjarmasin'],
+  ['pekanbaru', 'Pekanbaru'],
+  ['padang', 'Padang'],
+  ['bandar lampung', 'Bandar Lampung'],
 ];
 
 const TEBAKAN_REGEX = TEBAKAN.map(([kunci, kota]) => [new RegExp(`(^|[^a-z])${kunci}([^a-z]|$)`), kota]);
