@@ -318,7 +318,11 @@ const PALETTES = [
   { bg: ['#1E3A8A', '#172554'], accent: '#FBBF24', ink: '#EFF6FF', shape: '#1D4ED8' },
   { bg: ['#365314', '#1A2E05'], accent: '#FDE047', ink: '#F7FEE7', shape: '#3F6212' },
 ];
-const PALETTE_BY = { Konser: [0, 1, 3, 6], Festival: [2, 4, 7, 5], 'Musik Live': [1, 5, 6, 3], Akustik: [2, 7, 4, 0] };
+const PALETTE_BY = {
+  Konser: [0, 1, 3, 6], Festival: [2, 4, 7, 5], 'Musik Live': [1, 5, 6, 3], Akustik: [2, 7, 4, 0],
+  'Stand-up Comedy': [1, 2, 5, 3], 'Fan Meeting': [5, 3, 6, 4], Teater: [5, 3, 2, 1], Olahraga: [7, 6, 0, 4],
+  Workshop: [4, 0, 2, 7], Seminar: [6, 1, 0, 4], Pameran: [1, 3, 4, 2], Kuliner: [2, 7, 5, 0],
+};
 
 function wrap(text, max) {
   const lines = []; let cur = '';
@@ -368,10 +372,37 @@ function renderPoster(item, index) {
     for (let y = 0; y < 8; y++) for (let x = 0; x < 11; x++) motif += `<circle cx="${40 + x * 72}" cy="${150 + y * 52}" r="4" fill="${pal.accent}" opacity="0.22"/>`;
   } else if (item.kategori === 'Musik Live') {
     for (let k = 0; k < 14; k++) motif += `<rect x="0" y="${90 + k * 32}" width="800" height="3" fill="${pal.accent}" opacity="${(0.06 + (k % 3) * 0.05).toFixed(2)}"/>`;
-  } else {
+  } else if (item.kategori === 'Akustik') {
     // matahari terbenam di atas area judul (tidak menimpa teks)
     motif += `<circle cx="400" cy="250" r="125" fill="${pal.accent}" opacity="0.9"/>`;
     for (let k = 0; k < 4; k++) motif += `<rect x="250" y="${268 + k * 22}" width="300" height="${6 + k * 3}" fill="${pal.bg[1]}"/>`;
+  } else if (item.kategori === 'Stand-up Comedy') {
+    // kerucut sorot lampu dari atas
+    motif += `<polygon points="400,0 170,520 630,520" fill="${pal.accent}" opacity="0.16"/><polygon points="400,0 280,520 520,520" fill="${pal.accent}" opacity="0.14"/>`;
+  } else if (item.kategori === 'Fan Meeting') {
+    // kilau bintang kecil
+    for (let k = 0; k < 26; k++) {
+      const x = Math.round(40 + r() * 720); const y = Math.round(130 + r() * 400); const z = Math.round(6 + r() * 12);
+      motif += `<path d="M${x} ${y - z}L${x + z / 3} ${y - z / 3}L${x + z} ${y}L${x + z / 3} ${y + z / 3}L${x} ${y + z}L${x - z / 3} ${y + z / 3}L${x - z} ${y}L${x - z / 3} ${y - z / 3}Z" fill="${pal.accent}" opacity="0.3"/>`;
+    }
+  } else if (item.kategori === 'Teater') {
+    // tirai panggung
+    for (let k = 0; k < 8; k++) motif += `<rect x="${k * 100}" y="0" width="52" height="520" fill="${pal.accent}" opacity="${k % 2 ? 0.07 : 0.13}"/>`;
+  } else if (item.kategori === 'Olahraga') {
+    // garis lapangan: lingkaran tengah + garis tengah
+    motif += `<circle cx="400" cy="300" r="150" fill="none" stroke="${pal.accent}" stroke-width="5" opacity="0.3"/><rect x="0" y="297" width="800" height="6" fill="${pal.accent}" opacity="0.3"/>`;
+  } else if (item.kategori === 'Workshop') {
+    // kisi titik seperti kertas gambar
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 11; x++) motif += `<rect x="${36 + x * 72}" y="${146 + y * 52}" width="9" height="9" fill="${pal.accent}" opacity="0.22"/>`;
+  } else if (item.kategori === 'Seminar') {
+    // deretan panel presentasi
+    for (let k = 0; k < 5; k++) motif += `<rect x="${60 + k * 140}" y="${420 - k * 60}" width="100" height="${100 + k * 60}" fill="${pal.accent}" opacity="0.12"/>`;
+  } else if (item.kategori === 'Pameran') {
+    // bingkai bersarang
+    for (let k = 0; k < 4; k++) motif += `<rect x="${130 + k * 40}" y="${130 + k * 40}" width="${540 - k * 80}" height="${360 - k * 70}" fill="none" stroke="${pal.accent}" stroke-width="3" opacity="${(0.34 - k * 0.07).toFixed(2)}"/>`;
+  } else {
+    // Kuliner: cincin piring
+    for (let k = 0; k < 4; k++) motif += `<circle cx="400" cy="290" r="${70 + k * 45}" fill="none" stroke="${pal.accent}" stroke-width="${k === 0 ? 10 : 3}" opacity="${(0.34 - k * 0.06).toFixed(2)}"/>`;
   }
 
   // judul: ukuran terbesar yang muat (maks 4 baris), lebar dihitung dari lebar huruf rata-rata
@@ -412,9 +443,10 @@ ${titleSvg}
 
 /* ------------------------------ seeder ------------------------------ */
 
-async function seedSampleEvents(models, { apply = false, limit, log = console.log, posterDir = path.join(UPLOAD_ROOT, 'event') } = {}) {
+// `events` (opsional): daftar item siap seed menggantikan buildEvents(); dipakai scripts/seedKategoriBaru.js.
+async function seedSampleEvents(models, { apply = false, limit, log = console.log, posterDir = path.join(UPLOAD_ROOT, 'event'), events } = {}) {
   const { sequelize, Artis, Event, KategoriTiket } = models;
-  const all = buildEvents();
+  const all = events || buildEvents();
   const data = limit ? all.slice(0, limit) : all;
   const stats = { event: 0, artis: 0, kategori: 0, dilewati: 0, poster: 0 };
   const posters = [];
@@ -435,7 +467,7 @@ async function seedSampleEvents(models, { apply = false, limit, log = console.lo
       let artis = await Artis.findOne({ where: { nama: item.artis.nama, bio: item.artis.bio }, transaction: t });
       if (!artis) {
         stats.artis += 1;
-        if (apply) artis = await Artis.create({ nama: item.artis.nama, bio: item.artis.bio }, { transaction: t });
+        if (apply) artis = await Artis.create({ nama: item.artis.nama, bio: item.artis.bio, genre: item.artis.pakaiGenre ? item.artis.genre : undefined }, { transaction: t });
       }
 
       stats.event += 1;
@@ -494,4 +526,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { buildEvents, renderPoster, seedSampleEvents };
+module.exports = { buildEvents, renderPoster, seedSampleEvents, makeTickets, MARKER };

@@ -1,7 +1,7 @@
 const { Op } = require('sequelize');
 const { sequelize, Event, Artis, KategoriTiket, Pesanan } = require('../models');
 const { removeUploadFile, removeUploadFileIfUnused } = require('../utils/uploadPaths');
-const { resolveKategoriEvent } = require('../utils/kategoriEvent');
+const { resolveKategoriEvent, KATEGORI_EVENT, KELOMPOK_EVENT } = require('../utils/kategoriEvent');
 const { normalizeKota, guessKota } = require('../utils/kotaEvent');
 const { resolveVenueLayout, VENUE_LAYOUT_KEYS } = require('../utils/venueLayout');
 const { normalizeTanggalWIB } = require('../utils/tanggalEvent');
@@ -36,12 +36,40 @@ const normalizeEvent = (event) => {
   };
 };
 
+// @desc    Daftar kategori event + jumlah acara per kategori (FE membangun navigasi kategori dari sini)
+// @route   GET /api/event/kategori
+// @access  Public
+const getKategoriEvent = async (req, res) => {
+  try {
+    const rows = await Event.findAll({
+      attributes: ['kategori_event', [sequelize.fn('COUNT', sequelize.col('id')), 'jumlah']],
+      where: { kategori_event: { [Op.ne]: null } },
+      group: ['kategori_event'],
+      raw: true,
+    });
+    const jumlahByLabel = Object.fromEntries(rows.map((r) => [r.kategori_event, Number(r.jumlah)]));
+    const data = KATEGORI_EVENT.map((k) => ({ ...k, jumlah_acara: jumlahByLabel[k.label] || 0 }));
+    return res.status(200).json({
+      success: true,
+      total: data.length,
+      kelompok: KELOMPOK_EVENT,
+      data,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Terjadi kesalahan pada server.',
+      error: error.message,
+    });
+  }
+};
+
 // @desc    Ambil semua event
 // @route   GET /api/event
 // @access  Public
 const getAllEvent = async (req, res) => {
   try {
-    // ?kategori=konser|festival|musik-live|akustik (slug atau label). Kosong = semua event.
+    // ?kategori=<slug atau label> (lihat GET /api/event/kategori untuk daftar lengkap). Kosong = semua event.
     const where = {};
     if (req.query.kategori) {
       const label = resolveKategoriEvent(req.query.kategori);
@@ -424,6 +452,7 @@ const bukaEvent = async (req, res) => {
 };
 
 module.exports = {
+  getKategoriEvent,
   getAllEvent,
   getEventById,
   createEvent,

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {
+  getKategoriEvent,
   getAllEvent,
   getEventById,
   createEvent,
@@ -11,6 +12,9 @@ const {
 } = require('../controllers/eventController');
 const { protect, adminOnly } = require('../middleware/authMiddleware');
 const { upload, uploadToCloudinary, handleUploadError } = require('../middleware/uploadMiddleware');
+
+// GET /api/event/kategori     — daftar kategori + jumlah acara (publik; harus sebelum /:id)
+router.get('/kategori', getKategoriEvent);
 
 // GET /api/event              — semua event (publik)
 router.get('/', getAllEvent);

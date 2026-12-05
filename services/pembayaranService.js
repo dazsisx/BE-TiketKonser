@@ -4,6 +4,8 @@
 // tangan notifikasinya diverifikasi. Frontend tidak pernah memanggil ini.
 const { sequelize, Pesanan, KategoriTiket } = require('../models');
 const { terbitkanTiket } = require('./tiketService');
+const { getTransactionStatus } = require('./midtransService');
+const { sudahLewatBatas, kondisiLewatBatas } = require('../utils/batasBayar');
 
 const httpError = (status, message) => {
   const err = new Error(message);
@@ -95,4 +97,41 @@ const terapkanStatusGateway = async (pesananId, transactionStatus, fraudStatus) 
   return { hasil: 'tetap', barusanLunas: false };
 };
 
-module.exports = { konfirmasiLunas, tutupTanpaBayar, terapkanStatusGateway };
+// Tutup pesanan online yang melewati batas bayar. Sebelum menutup, tanya Midtrans dulu supaya
+// pembayaran yang masuk tepat sebelum batas (webhook terlambat) tidak ikut dikadaluarsakan.
+// Mengembalikan true jika status pesanan berubah.
+const kadaluarsakanJikaLewat = async (pesanan) => {
+  if (!sudahLewatBatas(pesanan)) return false;
+  try {
+    const status = await getTransactionStatus(pesanan.gateway_order_id);
+    if (status) {
+      const hasil = await terapkanStatusGateway(pesanan.id, status.transaction_status, status.fraud_status);
+      if (hasil.hasil !== 'tetap') return true;
+    }
+    // Midtrans tidak mengenal order ini atau masih "pending" padahal sesi sudah lewat: tutup.
+    await tutupTanpaBayar(pesanan.id, 'kadaluarsa');
+    return true;
+  } catch (error) {
+    // Midtrans tidak terjangkau / pesanan sudah diproses pihak lain: biarkan, dicoba lagi nanti.
+    if (error.status !== 400) console.warn('kadaluarsakanJikaLewat:', pesanan.id, error.message);
+    return false;
+  }
+};
+
+// Sapu semua pesanan online yang sudah lewat batas bayar (dipanggil berkala dari app.js).
+const kadaluarsakanSemuaLewat = async () => {
+  const daftar = await Pesanan.findAll({ where: kondisiLewatBatas(), limit: 100 });
+  let jumlah = 0;
+  for (const pesanan of daftar) {
+    if (await kadaluarsakanJikaLewat(pesanan)) jumlah += 1;
+  }
+  return jumlah;
+};
+
+module.exports = {
+  konfirmasiLunas,
+  tutupTanpaBayar,
+  terapkanStatusGateway,
+  kadaluarsakanJikaLewat,
+  kadaluarsakanSemuaLewat,
+};

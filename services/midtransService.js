@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { BATAS_BAYAR_MENIT } = require('../utils/batasBayar');
 
 const isConfigured = () =>
   Boolean(process.env.MIDTRANS_SERVER_KEY && process.env.FRONTEND_URL);
@@ -19,7 +20,7 @@ const authHeader = () =>
 // Opsi tambahan (semuanya opsional, perilaku online tidak berubah):
 //  - finishUrl: null = tanpa redirect selesai (dipakai loket offline, pembeli membayar di HP-nya sendiri)
 //  - expiryMinutes: masa berlaku sesi pembayaran (default 30 menit)
-const createSnapTransaction = async ({ pesanan, kategori, user, finishUrl, expiryMinutes = 30 }) => {
+const createSnapTransaction = async ({ pesanan, kategori, user, finishUrl, expiryMinutes = BATAS_BAYAR_MENIT }) => {
   if (!isConfigured()) {
     const error = new Error('Payment gateway belum dikonfigurasi.');
     error.status = 503;

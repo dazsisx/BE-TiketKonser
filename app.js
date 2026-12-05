@@ -17,6 +17,7 @@ const offlineRoutes = require('./routes/offlineRoutes');
 const tiketRoutes = require('./routes/tiketRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
 const { assertQrSecret } = require('./services/tiketService');
+const { kadaluarsakanSemuaLewat } = require('./services/pembayaranService');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -108,6 +109,12 @@ const startServer = async () => {
     app.listen(PORT, () => {
       console.log(`🚀 Server berjalan di http://localhost:${PORT}`);
     });
+
+    // Tutup pesanan online yang lewat batas bayar (mengembalikan kuota) tanpa menunggu ada yang membuka histori.
+    const sapu = () =>
+      kadaluarsakanSemuaLewat().catch((e) => console.warn('Sapu kadaluarsa gagal:', e.message));
+    sapu();
+    setInterval(sapu, 60 * 1000).unref();
   } catch (error) {
     console.error('❌ Gagal koneksi ke database:', error.message);
     process.exit(1);

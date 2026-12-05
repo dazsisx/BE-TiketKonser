@@ -3,7 +3,8 @@ const { sequelize, Pesanan, Event, KategoriTiket, User, CekPesananOtp } = requir
 const crypto = require('crypto');
 const fs = require('fs');
 const { withPembeli } = require('../utils/pesananFormat');
-const { konfirmasiLunas, tutupTanpaBayar } = require('../services/pembayaranService');
+const { konfirmasiLunas, tutupTanpaBayar, kadaluarsakanJikaLewat } = require('../services/pembayaranService');
+const { hitungBatasBayar } = require('../utils/batasBayar');
 const { daftarTiket } = require('../services/tiketService');
 const { createSnapTransaction, isConfigured, verifyNotification } = require('../services/midtransService');
 const { assertEventOpenForSale } = require('../utils/eventSales');
@@ -362,10 +363,21 @@ const getRiwayatPesanan = async (req, res) => {
       order: [['created_at', 'DESC']],
     });
 
+    // Pesanan yang sudah lewat batas bayar ditutup (status -> kadaluarsa) sebelum dikirim ke FE.
+    const data = [];
+    for (const item of pesanan) {
+      if (await kadaluarsakanJikaLewat(item)) await item.reload();
+      const json = item.toJSON();
+      const batas = hitungBatasBayar(item);
+      json.batas_bayar = batas ? batas.toISOString() : null;
+      data.push(json);
+    }
+
     return res.status(200).json({
       success: true,
-      total: pesanan.length,
-      data: pesanan,
+      total: data.length,
+      server_time: new Date().toISOString(),
+      data,
     });
   } catch (error) {
     return res.status(500).json({
@@ -405,11 +417,16 @@ const getDetailPesanan = async (req, res) => {
       });
     }
 
+    if (await kadaluarsakanJikaLewat(pesanan)) await pesanan.reload();
+
     const data = pesanan.toJSON();
     data.tiket = pesanan.status_bayar === 'lunas' ? await daftarTiket(pesanan.id) : [];
+    const batas = hitungBatasBayar(pesanan);
+    data.batas_bayar = batas ? batas.toISOString() : null;
 
     return res.status(200).json({
       success: true,
+      server_time: new Date().toISOString(),
       data,
     });
 
@@ -659,4 +676,4 @@ module.exports = {
   kirimOtpCekPembelian,
   verifikasiOtpCekPembelian,
   midtransNotification,
-};
+};
