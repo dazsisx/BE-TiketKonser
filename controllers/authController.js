@@ -1,5 +1,7 @@
 const jwt = require('jsonwebtoken');
+const { fn, col, where: sqlWhere } = require('sequelize');
 const { User } = require('../models');
+const { catatAman } = require('../services/auditService');
 const { createClient } = require('@supabase/supabase-js');
 
 let supabaseAdmin;
@@ -85,8 +87,11 @@ const register = async (req, res) => {
   }
 };
 
+// Aktivitas login hanya dicatat untuk akun staf (admin & petugas loket); login pelanggan tidak dicatat.
+const akunStaf = (user) => user && (user.role === 'admin' || user.role === 'admin_offline');
+
 // @desc    Login user (admin & pelanggan)
-// @route   POST /api/auth/login
+// @route   POST /api/auth/login   (dibatasi middleware/loginRateLimit.js: hanya percobaan gagal yang dihitung)
 // @access  Public
 const login = async (req, res) => {
   try {
@@ -98,8 +103,19 @@ const login = async (req, res) => {
         message: 'Email dan password wajib diisi.',
       });
     }
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Email dan password tidak valid.',
+      });
+    }
 
-    const user = await User.findOne({ where: { email } });
+    // Cocok persis dulu; kalau tidak ada, cocokkan tanpa membedakan huruf besar/kecil
+    // (keyboard HP sering mengawali email dengan huruf kapital).
+    let user = await User.findOne({ where: { email } });
+    if (!user) {
+      user = await User.findOne({ where: sqlWhere(fn('lower', col('email')), email.trim().toLowerCase()) });
+    }
 
     if (!user) {
       return res.status(401).json({
@@ -110,10 +126,39 @@ const login = async (req, res) => {
 
     const isMatch = await user.cekPassword(password);
     if (!isMatch) {
+      if (akunStaf(user)) {
+        await catatAman(
+          { user, ip: req.ip, get: req.get.bind(req) },
+          { aksi: 'auth.login_gagal', entitas: 'akun', entitas_id: user.id, ringkasan: `Login gagal (password salah) untuk ${user.email}` }
+        );
+      }
       return res.status(401).json({
         success: false,
         message: 'Email atau password salah.',
       });
+    }
+
+    // Password benar tetapi akun dinonaktifkan: dicek SETELAH password supaya orang luar tidak bisa
+    // mengetahui akun mana yang nonaktif lewat tebakan email.
+    if (user.aktif === false) {
+      if (akunStaf(user)) {
+        await catatAman(
+          { user, ip: req.ip, get: req.get.bind(req) },
+          { aksi: 'auth.login_ditolak', entitas: 'akun', entitas_id: user.id, ringkasan: `Login ditolak: akun ${user.email} dinonaktifkan` }
+        );
+      }
+      return res.status(403).json({
+        success: false,
+        message: 'Akun ini dinonaktifkan. Hubungi administrator.',
+      });
+    }
+
+    await user.update({ terakhir_login_pada: new Date() }, { hooks: false });
+    if (akunStaf(user)) {
+      await catatAman(
+        { user, ip: req.ip, get: req.get.bind(req) },
+        { aksi: 'auth.login', entitas: 'akun', entitas_id: user.id, ringkasan: `Login berhasil: ${user.nama} (${user.role})` }
+      );
     }
 
     const token = generateToken(user);

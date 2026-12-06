@@ -16,6 +16,8 @@ const forgotPasswordRoutes = require('./routes/forgotPasswordRoutes');
 const offlineRoutes = require('./routes/offlineRoutes');
 const tiketRoutes = require('./routes/tiketRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const { pastikanSkema } = require('./utils/cekSkema');
 const { assertQrSecret } = require('./services/tiketService');
 const { kadaluarsakanSemuaLewat } = require('./services/pembayaranService');
 
@@ -52,6 +54,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/offline', offlineRoutes);
 app.use('/api/tiket', tiketRoutes);
 app.use('/api/wishlist', wishlistRoutes);
+app.use('/api/admin', adminRoutes); // akun, log aktivitas, laporan semua kanal (khusus admin)
 
 // Route default
 app.get('/', (req, res) => {
@@ -105,6 +108,14 @@ const startServer = async () => {
     // Set DB_SYNC_ALTER=true only when intentionally updating an existing schema.
     await sequelize.sync({ alter: process.env.DB_SYNC_ALTER === 'true' });
     console.log('✅ Database siap digunakan.');
+
+    // Kode ini butuh kolom/tabel dari migrations/20261205_admin_utama_akun_audit_refund.sql; sync() tidak menambah kolom ke tabel lama.
+    try {
+      await pastikanSkema(sequelize);
+    } catch (error) {
+      console.error('❌', error.message);
+      process.exit(1);
+    }
 
     app.listen(PORT, () => {
       console.log(`🚀 Server berjalan di http://localhost:${PORT}`);

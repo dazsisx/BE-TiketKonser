@@ -126,6 +126,62 @@ const cancelTransaction = async (orderId) => {
   }
 };
 
+// Minta refund penuh ke Midtrans (Core API: POST /v2/{order_id}/refund). TIDAK pernah melempar error:
+// hasilnya dikelompokkan agar pemanggil bisa memutuskan status refund pesanan.
+//   { ok: true, ref }                      -> Midtrans menyetujui refund
+//   { ok: false, definitif: true, pesan }  -> Midtrans menolak (mis. metode bayar tidak mendukung refund lewat API):
+//                                             dana harus dikembalikan manual
+//   { ok: false, definitif: false, pesan } -> belum jelas (jaringan/timeout/5xx): aman dicoba lagi dengan refund_key sama
+// `refundKey` wajib tetap sama untuk satu pesanan supaya permintaan ulang tidak menggandakan refund.
+const refundTransaction = async (orderId, { refundKey, amount, reason }) => {
+  if (!isConfigured()) {
+    return { ok: false, definitif: false, pesan: 'Payment gateway belum dikonfigurasi.' };
+  }
+
+  let response;
+  try {
+    response = await fetch(`${getApiBase()}/v2/${encodeURIComponent(orderId)}/refund`, {
+      method: 'POST',
+      headers: {
+        Authorization: authHeader(),
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        refund_key: refundKey,
+        amount: Number(amount),
+        reason: String(reason || 'Refund oleh admin').slice(0, 200),
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    return { ok: false, definitif: false, pesan: `Gateway tidak terjangkau: ${error.message}` };
+  }
+
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+
+  // Midtrans kadang membalas HTTP 200 dengan status_code lain di dalam body.
+  const kode = body && body.status_code !== undefined ? String(body.status_code) : String(response.status);
+  if (response.ok && (kode === '200' || kode === '201')) {
+    return { ok: true, ref: String((body && (body.refund_key || body.refund_chargeback_id)) || refundKey), data: body };
+  }
+
+  const sementara = response.status >= 500 || kode.startsWith('5') || response.status === 429 || response.status === 408;
+  console.error('Midtrans refund gagal:', response.status, body);
+  return {
+    ok: false,
+    definitif: !sementara,
+    kode,
+    pesan: (body && body.status_message) || `Midtrans menolak refund (status ${kode}).`,
+    data: body,
+  };
+};
+
 const verifyNotification = (notification) => {
   const serverKey = process.env.MIDTRANS_SERVER_KEY;
   if (!serverKey || !notification || typeof notification !== 'object') return false;
@@ -146,4 +202,11 @@ const verifyNotification = (notification) => {
   return received.length === expected.length && crypto.timingSafeEqual(received, expected);
 };
 
-module.exports = { createSnapTransaction, getTransactionStatus, cancelTransaction, isConfigured, verifyNotification };
+module.exports = {
+  createSnapTransaction,
+  getTransactionStatus,
+  cancelTransaction,
+  refundTransaction,
+  isConfigured,
+  verifyNotification,
+};

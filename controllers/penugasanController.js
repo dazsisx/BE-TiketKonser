@@ -1,6 +1,7 @@
 // Penugasan petugas loket (admin_offline) ke event. Semua endpoint di sini khusus admin.
 const { sequelize, Event, User, EventPetugas } = require('../models');
 const { modeTanpaPetugas, jumlahPetugasEvent, httpError, ROLE_PETUGAS } = require('../utils/penugasan');
+const { catat } = require('../services/auditService');
 
 const isPositiveInt = (v) => /^\d+$/.test(String(v)) && Number(v) > 0;
 
@@ -57,8 +58,9 @@ const bentukDaftar = async (event) => {
 // @route   GET /api/offline/petugas   (admin) — semua akun admin_offline, untuk pilihan penugasan
 const listPetugasLoket = async (req, res) => {
   try {
+    // Hanya akun aktif: petugas yang dinonaktifkan tidak muncul sebagai pilihan penugasan.
     const users = await User.findAll({
-      where: { role: ROLE_PETUGAS },
+      where: { role: ROLE_PETUGAS, aktif: true },
       attributes: ['id', 'nama', 'email'],
       order: [['nama', 'ASC'], ['id', 'ASC']],
     });
@@ -114,11 +116,15 @@ const tambahPetugasEvent = async (req, res) => {
     }
     const ids = [...new Set(mentah.map(Number))];
 
-    const users = await User.findAll({ where: { id: ids }, attributes: ['id', 'role'] });
+    const users = await User.findAll({ where: { id: ids }, attributes: ['id', 'nama', 'role', 'aktif'] });
     if (users.length !== ids.length) throw httpError(404, 'Ada akun petugas yang tidak ditemukan.');
     if (users.some((u) => u.role !== ROLE_PETUGAS)) {
       throw httpError(400, 'Hanya akun dengan role admin_offline yang bisa ditugaskan.');
     }
+    if (users.some((u) => !u.aktif)) {
+      throw httpError(400, 'Akun yang dinonaktifkan tidak bisa ditugaskan. Aktifkan dulu akunnya.');
+    }
+    const namaPetugas = new Map(users.map((u) => [u.id, u.nama]));
 
     let ditambahkan = 0;
     await sequelize.transaction(async (t) => {
@@ -128,7 +134,20 @@ const tambahPetugasEvent = async (req, res) => {
           defaults: { dibuat_oleh: req.user.id },
           transaction: t,
         });
-        if (dibuat) ditambahkan += 1;
+        if (dibuat) {
+          ditambahkan += 1;
+          await catat(
+            req,
+            {
+              aksi: 'penugasan.tambah',
+              entitas: 'event',
+              entitas_id: event.id,
+              ringkasan: `Menugaskan petugas ${namaPetugas.get(userId)} ke event "${event.nama_event}"`,
+              sesudah: { petugas_id: userId },
+            },
+            { transaction: t }
+          );
+        }
       }
     });
 
@@ -184,7 +203,19 @@ const hapusPetugasEvent = async (req, res) => {
           throw err;
         }
       }
+      const petugas = await User.findByPk(userId, { attributes: ['nama'], transaction: t });
       await ada.destroy({ transaction: t });
+      await catat(
+        req,
+        {
+          aksi: 'penugasan.cabut',
+          entitas: 'event',
+          entitas_id: event.id,
+          ringkasan: `Mencabut penugasan petugas ${petugas ? petugas.nama : `#${userId}`} dari event "${event.nama_event}"`,
+          sebelum: { petugas_id: userId },
+        },
+        { transaction: t }
+      );
     });
 
     return res.status(200).json({

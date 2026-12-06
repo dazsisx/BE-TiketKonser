@@ -40,6 +40,26 @@ const protect = async (req, res, next) => {
       });
     }
 
+    // Akun yang dinonaktifkan admin langsung ditolak, walau token-nya masih berlaku.
+    if (user.aktif === false) {
+      return res.status(403).json({
+        success: false,
+        kode: 'AKUN_NONAKTIF',
+        message: 'Akun ini dinonaktifkan. Hubungi administrator.',
+      });
+    }
+
+    // Admin menonaktifkan akun / mereset password: token yang terbit sebelum saat itu tidak berlaku lagi.
+    if (
+      user.token_valid_sejak &&
+      Number(decoded.iat) * 1000 < new Date(user.token_valid_sejak).getTime()
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Sesi Anda sudah berakhir. Silakan login ulang.',
+      });
+    }
+
     req.user = user;
     next();
   } catch (error) {

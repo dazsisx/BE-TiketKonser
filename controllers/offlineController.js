@@ -6,6 +6,8 @@ const { withPembeli } = require('../utils/pesananFormat');
 const { assertEventOpenForSale } = require('../utils/eventSales');
 const { terbitkanTiket, daftarTiket } = require('../services/tiketService');
 const { tutupTanpaBayar, terapkanStatusGateway } = require('../services/pembayaranService');
+const { batalkanPesananLunas, prosesRefundGateway, validasiAlasan } = require('../services/refundService');
+const { catat, rupiah } = require('../services/auditService');
 const {
   createSnapTransaction,
   getTransactionStatus,
@@ -442,7 +444,9 @@ const cekStatusOffline = async (req, res) => {
 };
 
 // @route   POST /api/offline/pesanan/:id/batal   body: { alasan }
-// Void transaksi: stok kembali, semua tiket dibatalkan (QR tidak lolos scan), tercatat siapa/kapan/mengapa.
+// Void transaksi: stok kembali, semua tiket dibatalkan (QR tidak lolos scan), tercatat siapa/kapan/mengapa (pesanan + audit_log).
+// Transaksi yang sudah lunas dan dibayar lewat Midtrans (hanya admin) langsung dimintakan refund ke Midtrans; hasilnya
+// tersimpan di pesanan.refund_status (lihat services/refundService.js).
 const batalkanOffline = async (req, res) => {
   try {
     if (!isPositiveInt(req.params.id)) throw httpError(404, 'Transaksi tidak ditemukan.');
@@ -452,8 +456,8 @@ const batalkanOffline = async (req, res) => {
       throw httpError(400, 'Alasan pembatalan wajib diisi (3-200 karakter).');
     }
 
-    let perluRefundManual = false;
     let orderIdMidtrans = null;
+    let perluRefundGateway = false;
 
     await sequelize.transaction(async (t) => {
       const pesanan = await Pesanan.findOne({
@@ -475,6 +479,18 @@ const batalkanOffline = async (req, res) => {
         orderIdMidtrans = pesanan.gateway_order_id;
         await tutupTanpaBayar(pesanan.id, 'ditolak', { transaction: t });
         await Pesanan.update(catatBatal, { where: { id: pesanan.id }, transaction: t });
+        await catat(
+          req,
+          {
+            aksi: 'pesanan.batal_offline',
+            entitas: 'pesanan',
+            entitas_id: pesanan.id,
+            ringkasan: `Membatalkan transaksi offline #${pesanan.id} yang belum dibayar (${rupiah(pesanan.total_harga)}). Alasan: ${alasan}`,
+            sebelum: { status_bayar: 'pending' },
+            sesudah: { status_bayar: 'ditolak' },
+          },
+          { transaction: t }
+        );
         return;
       }
 
@@ -486,7 +502,7 @@ const batalkanOffline = async (req, res) => {
         if (pesanan.metode_bayar === 'midtrans') {
           throw httpError(
             403,
-            'Transaksi Midtrans yang sudah lunas hanya bisa dibatalkan oleh admin (perlu refund manual di dashboard Midtrans).'
+            'Transaksi Midtrans yang sudah lunas hanya bisa dibatalkan oleh admin (dana dikembalikan lewat Midtrans).'
           );
         }
         const umurJam = (Date.now() - new Date(pesanan.createdAt).getTime()) / 3600000;
@@ -498,43 +514,49 @@ const batalkanOffline = async (req, res) => {
         }
       }
 
-      const sudahDipindai = await Tiket.count({
-        where: { pesanan_id: pesanan.id, status: 'terpakai' },
-        transaction: t,
+      // Kuota kembali, tiket dibatalkan, dan refund dicatat (tunai: uang kembali dari laci; Midtrans: refund gateway)
+      const lewatGateway = pesanan.metode_bayar === 'midtrans';
+      await batalkanPesananLunas(pesanan, t, {
+        aktorId: req.user.id,
+        alasan: validasiAlasan(alasan),
+        refundStatus: lewatGateway ? 'menunggu' : 'tunai',
       });
-      if (sudahDipindai > 0) {
-        throw httpError(409, 'Tiket sudah dipindai/digunakan, transaksi tidak bisa dibatalkan.');
-      }
+      perluRefundGateway = lewatGateway;
 
-      const kategori = await KategoriTiket.findByPk(pesanan.kategori_tiket_id, {
-        transaction: t,
-        lock: t.LOCK.UPDATE,
-      });
-      if (kategori) {
-        await kategori.update(
-          { terjual: Math.max(0, kategori.terjual - pesanan.jumlah) },
-          { transaction: t }
-        );
-      }
-      await Tiket.update(
-        { status: 'dibatalkan' },
-        { where: { pesanan_id: pesanan.id, status: 'aktif' }, transaction: t }
+      await catat(
+        req,
+        {
+          aksi: 'pesanan.batal_offline',
+          entitas: 'pesanan',
+          entitas_id: pesanan.id,
+          ringkasan: `Membatalkan transaksi offline #${pesanan.id} yang sudah lunas (${rupiah(pesanan.total_harga)}, ${pesanan.metode_bayar === 'midtrans' ? 'Midtrans' : 'tunai'}). Alasan: ${alasan}`,
+          sebelum: { status_bayar: 'lunas' },
+          sesudah: { status_bayar: 'ditolak', refund_status: pesanan.refund_status },
+        },
+        { transaction: t }
       );
-      await Pesanan.update(
-        { status_bayar: 'ditolak', ...catatBatal },
-        { where: { id: pesanan.id }, transaction: t }
-      );
-      perluRefundManual = pesanan.metode_bayar === 'midtrans';
     });
 
     // Tutup sesi pembayaran di Midtrans supaya QR yang sudah tampil tidak bisa dibayar lagi (best effort).
     if (orderIdMidtrans) await cancelTransaction(orderIdMidtrans);
 
+    // Transaksi Midtrans yang sudah lunas: minta refund ke Midtrans setelah pembatalan tersimpan.
+    if (perluRefundGateway) await prosesRefundGateway(Number(req.params.id), req);
+
+    const akhir = await Pesanan.findByPk(Number(req.params.id), { attributes: ['refund_status'] });
+    const perluRefundManual = ['menunggu', 'manual'].includes(akhir.refund_status);
+    const message =
+      akhir.refund_status === 'berhasil'
+        ? 'Transaksi dibatalkan dan dana sudah dikembalikan lewat Midtrans.'
+        : akhir.refund_status === 'menunggu'
+          ? 'Transaksi dibatalkan. Refund ke Midtrans belum terkonfirmasi; coba lagi dari menu Pesanan admin, atau kembalikan dana manual lewat dashboard Midtrans.'
+          : akhir.refund_status === 'manual'
+            ? 'Transaksi dibatalkan. Dana pembeli harus dikembalikan manual lewat dashboard Midtrans; tandai selesai di menu Pesanan admin setelahnya.'
+            : 'Transaksi dibatalkan dan stok dikembalikan.';
+
     return res.status(200).json({
       success: true,
-      message: perluRefundManual
-        ? 'Transaksi dibatalkan. Dana pembeli harus dikembalikan manual lewat dashboard Midtrans.'
-        : 'Transaksi dibatalkan dan stok dikembalikan.',
+      message,
       data: await bentukRespons(Number(req.params.id), { perlu_refund_manual: perluRefundManual }),
     });
   } catch (error) {

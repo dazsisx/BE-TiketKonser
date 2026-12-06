@@ -10,6 +10,7 @@ const Tiket = require('./Tiket');
 const Wishlist = require('./Wishlist');
 const EventPetugas = require('./EventPetugas');
 const ShiftKasir = require('./ShiftKasir');
+const AuditLog = require('./AuditLog');
 
 // ===== RELASI =====
 
@@ -25,6 +26,10 @@ KategoriTiket.belongsTo(Event, { foreignKey: 'event_id', as: 'event' });
 User.hasMany(Pesanan, { foreignKey: 'user_id', as: 'pesanan' });
 Pesanan.belongsTo(User, { foreignKey: 'dibuat_oleh', as: 'petugas' });
 Pesanan.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+// Pelaku aksi admin pada pesanan: penyetuju pembayaran, pembatal (void/refund), dan pengembali dana.
+Pesanan.belongsTo(User, { foreignKey: 'diverifikasi_oleh', as: 'verifikator' });
+Pesanan.belongsTo(User, { foreignKey: 'dibatalkan_oleh', as: 'pembatal' });
+Pesanan.belongsTo(User, { foreignKey: 'refund_oleh', as: 'pengembali' });
 
 // Event -> Pesanan (1 event punya banyak pesanan)
 Event.hasMany(Pesanan, { foreignKey: 'event_id', as: 'pesanan' });
@@ -73,4 +78,5 @@ module.exports = {
   Wishlist,
   EventPetugas,
   ShiftKasir,
+  AuditLog,
 };

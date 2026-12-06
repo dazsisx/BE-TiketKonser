@@ -2,11 +2,19 @@ const { Op, fn, col, where: sqlWhere } = require('sequelize');
 const { sequelize, Pesanan, Event, KategoriTiket, User, CekPesananOtp } = require('../models');
 const crypto = require('crypto');
 const fs = require('fs');
-const { withPembeli } = require('../utils/pesananFormat');
+const { withPembeli, untukPelanggan } = require('../utils/pesananFormat');
 const { konfirmasiLunas, tutupTanpaBayar, kadaluarsakanJikaLewat } = require('../services/pembayaranService');
 const { hitungBatasBayar } = require('../utils/batasBayar');
 const { daftarTiket } = require('../services/tiketService');
-const { createSnapTransaction, isConfigured, verifyNotification } = require('../services/midtransService');
+const {
+  createSnapTransaction,
+  getTransactionStatus,
+  cancelTransaction,
+  isConfigured,
+  verifyNotification,
+} = require('../services/midtransService');
+const { catat, rupiah } = require('../services/auditService');
+const { ajukanRefundOnline, tandaiRefundSelesai, tanganiNotifikasiRefund } = require('../services/refundService');
 const { assertEventOpenForSale } = require('../utils/eventSales');
 const { sendCekPesananOtpEmail } = require('../services/emailService');
 const {
@@ -247,6 +255,9 @@ const midtransNotification = async (req, res) => {
       pesanan.status_bayar === 'pending'
     ) {
       await tutupTanpaBayar(pesanan.id, 'ditolak');
+    } else if (status === 'refund' || status === 'partial_refund') {
+      // Refund dari dashboard Midtrans / konfirmasi refund yang kita minta (lihat services/refundService.js)
+      await tanganiNotifikasiRefund(pesanan.id, notification);
     }
 
     if (pesanan.status_bayar !== 'lunas' || status === 'settlement' || status === 'capture') {
@@ -264,9 +275,12 @@ const midtransNotification = async (req, res) => {
 };
 
 // @desc    Verifikasi pembayaran (admin)
-// @route   PATCH /api/pesanan/:id/verifikasi
+// @route   PATCH /api/pesanan/:id/verifikasi   body: { aksi: 'setujui' | 'tolak', catatan? }
 // @access  Admin
-// Perubahan status + penerbitan tiket dilakukan atomik di pembayaranService.
+// Perubahan status + penerbitan tiket dilakukan atomik di pembayaranService. Siapa yang memutuskan, kapan, dan catatannya
+// disimpan di pesanan (diverifikasi_oleh/pada) DAN di audit_log, dalam transaksi yang sama.
+// Pesanan Midtrans yang disetujui padahal Midtrans belum mencatat pembayarannya (uang belum tentu masuk) wajib disertai
+// catatan alasan, dan ditandai sebagai "override" di audit.
 const verifikasiPembayaran = async (req, res) => {
   try {
     const { aksi } = req.body || {};
@@ -280,11 +294,71 @@ const verifikasiPembayaran = async (req, res) => {
     if (!/^\d+$/.test(String(req.params.id))) {
       return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
     }
+    const id = Number(req.params.id);
+    const catatan = typeof req.body.catatan === 'string' ? req.body.catatan.trim().slice(0, 300) : '';
 
-    const hasil =
-      aksi === 'setujui'
-        ? await konfirmasiLunas(req.params.id)
-        : await tutupTanpaBayar(req.params.id, 'ditolak');
+    const awal = await Pesanan.findByPk(id);
+    if (!awal) throw httpError(404, 'Pesanan tidak ditemukan.');
+
+    let overrideGateway = false;
+    if (aksi === 'setujui' && awal.status_bayar === 'pending' && awal.gateway_order_id) {
+      let dibayar = false;
+      let alasanTakTerkonfirmasi = 'Midtrans belum mencatat pembayaran untuk pesanan ini';
+      try {
+        const statusGateway = await getTransactionStatus(awal.gateway_order_id);
+        dibayar =
+          Boolean(statusGateway) &&
+          (statusGateway.transaction_status === 'settlement' ||
+            (statusGateway.transaction_status === 'capture' && statusGateway.fraud_status === 'accept'));
+        if (statusGateway && !dibayar) {
+          alasanTakTerkonfirmasi = `Midtrans mencatat status "${statusGateway.transaction_status}" untuk pesanan ini`;
+        }
+      } catch (error) {
+        alasanTakTerkonfirmasi = 'Status pembayaran di Midtrans tidak bisa dicek saat ini';
+      }
+      if (!dibayar) {
+        if (catatan.length < 5) {
+          throw httpError(
+            400,
+            `${alasanTakTerkonfirmasi}. Jika tetap ingin menyetujui, isi catatan alasan (min. 5 karakter); keputusan ini akan tercatat atas nama Anda.`
+          );
+        }
+        overrideGateway = true;
+      }
+    }
+
+    const hasil = await sequelize.transaction(async (t) => {
+      const h =
+        aksi === 'setujui'
+          ? await konfirmasiLunas(id, { transaction: t })
+          : await tutupTanpaBayar(id, 'ditolak', { transaction: t });
+      if (h.sudahLunas) return h;
+
+      await h.pesanan.update(
+        { diverifikasi_oleh: req.user.id, diverifikasi_pada: new Date(), catatan_verifikasi: catatan || null },
+        { transaction: t }
+      );
+      await catat(
+        req,
+        {
+          aksi: aksi === 'setujui' ? 'pesanan.verifikasi_setujui' : 'pesanan.verifikasi_tolak',
+          entitas: 'pesanan',
+          entitas_id: id,
+          ringkasan:
+            `${aksi === 'setujui' ? 'Menyetujui' : 'Menolak'} pembayaran pesanan #${id} ` +
+            `(${rupiah(h.pesanan.total_harga)}, ${h.pesanan.jumlah} tiket)` +
+            (overrideGateway ? ' TANPA pembayaran tercatat di Midtrans (override)' : '') +
+            (catatan ? `. Catatan: ${catatan}` : ''),
+          sebelum: { status_bayar: 'pending' },
+          sesudah: {
+            status_bayar: aksi === 'setujui' ? 'lunas' : 'ditolak',
+            override_gateway: overrideGateway,
+          },
+        },
+        { transaction: t }
+      );
+      return h;
+    });
 
     // Panggilan berulang pada pesanan yang sudah lunas: tidak membuat tiket baru
     if (hasil.sudahLunas) {
@@ -294,11 +368,16 @@ const verifikasiPembayaran = async (req, res) => {
       });
     }
 
-    const pesanan = await Pesanan.findByPk(req.params.id, {
+    // Pesanan ditolak tetapi sesi pembayaran Midtrans masih terbuka: tutup supaya pembeli tidak bisa membayar
+    // pesanan yang sudah ditolak (uang masuk tanpa tiket). Best effort.
+    if (aksi === 'tolak' && awal.gateway_order_id) await cancelTransaction(awal.gateway_order_id);
+
+    const pesanan = await Pesanan.findByPk(id, {
       include: [
         { model: Event, as: 'event', attributes: ['nama_event', 'tanggal', 'lokasi'] },
         { model: KategoriTiket, as: 'kategori_tiket', attributes: ['nama_kelas'] },
         { model: User, as: 'user', attributes: ['nama', 'email'] },
+        { model: User, as: 'verifikator', attributes: ['id', 'nama'] },
       ],
     });
 
@@ -322,6 +401,65 @@ const verifikasiPembayaran = async (req, res) => {
       success: false,
       message: 'Terjadi kesalahan pada server.',
     });
+  }
+};
+
+// @desc    Refund pesanan online yang sudah lunas (admin): pesanan dibatalkan, kuota kembali, tiket dibatalkan,
+//          lalu dana dikembalikan lewat Midtrans. Jika refund ke gateway belum terkonfirmasi, panggilan yang sama
+//          (tanpa alasan baru) mengulang permintaan.
+// @route   POST /api/pesanan/:id/refund   body: { alasan }
+// @access  Admin
+const refundPesanan = async (req, res) => {
+  try {
+    if (!/^\d+$/.test(String(req.params.id))) throw httpError(404, 'Pesanan tidak ditemukan.');
+    const pesanan = await ajukanRefundOnline(Number(req.params.id), { alasan: (req.body || {}).alasan, req });
+
+    const pesan = {
+      berhasil: 'Pesanan dibatalkan dan dana sudah dikembalikan lewat Midtrans.',
+      menunggu: 'Pesanan dibatalkan. Refund ke Midtrans belum terkonfirmasi; coba lagi dari daftar pesanan.',
+      manual: 'Pesanan dibatalkan. Dana harus dikembalikan manual; tandai selesai setelah dana dikembalikan.',
+    }[pesanan.refund_status];
+
+    return res.status(200).json({
+      success: true,
+      message: pesan || 'Pesanan dibatalkan.',
+      data: await Pesanan.findByPk(pesanan.id, {
+        include: [
+          { model: User, as: 'pembatal', attributes: ['id', 'nama'] },
+          { model: User, as: 'pengembali', attributes: ['id', 'nama'] },
+        ],
+      }),
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('refundPesanan error:', error.message);
+    return res.status(500).json({ success: false, message: 'Terjadi kesalahan pada server.' });
+  }
+};
+
+// @desc    Tandai refund yang menunggu/manual sebagai selesai (dana sudah dikembalikan lewat cara lain)
+// @route   POST /api/pesanan/:id/refund/selesai   body: { referensi, catatan? }
+// @access  Admin
+const selesaikanRefund = async (req, res) => {
+  try {
+    if (!/^\d+$/.test(String(req.params.id))) throw httpError(404, 'Pesanan tidak ditemukan.');
+    const body = req.body || {};
+    const pesanan = await tandaiRefundSelesai(Number(req.params.id), {
+      referensi: body.referensi,
+      catatan: body.catatan,
+      req,
+    });
+    return res.status(200).json({
+      success: true,
+      message: 'Refund ditandai selesai.',
+      data: await Pesanan.findByPk(pesanan.id, {
+        include: [{ model: User, as: 'pengembali', attributes: ['id', 'nama'] }],
+      }),
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('selesaikanRefund error:', error.message);
+    return res.status(500).json({ success: false, message: 'Terjadi kesalahan pada server.' });
   }
 };
 
@@ -367,7 +505,7 @@ const getRiwayatPesanan = async (req, res) => {
     const data = [];
     for (const item of pesanan) {
       if (await kadaluarsakanJikaLewat(item)) await item.reload();
-      const json = item.toJSON();
+      const json = untukPelanggan(item.toJSON());
       const batas = hitungBatasBayar(item);
       json.batas_bayar = batas ? batas.toISOString() : null;
       data.push(json);
@@ -419,7 +557,7 @@ const getDetailPesanan = async (req, res) => {
 
     if (await kadaluarsakanJikaLewat(pesanan)) await pesanan.reload();
 
-    const data = pesanan.toJSON();
+    const data = untukPelanggan(pesanan.toJSON());
     data.tiket = pesanan.status_bayar === 'lunas' ? await daftarTiket(pesanan.id) : [];
     const batas = hitungBatasBayar(pesanan);
     data.batas_bayar = batas ? batas.toISOString() : null;
@@ -475,6 +613,10 @@ const getAllPesanan = async (req, res) => {
           as: 'petugas',
           attributes: ['id', 'nama'],
         },
+        // Siapa yang menyetujui/menolak pembayaran, membatalkan, dan mengembalikan dana
+        { model: User, as: 'verifikator', attributes: ['id', 'nama'] },
+        { model: User, as: 'pembatal', attributes: ['id', 'nama'] },
+        { model: User, as: 'pengembali', attributes: ['id', 'nama'] },
       ],
       order: [['created_at', 'DESC']],
     });
@@ -670,6 +812,8 @@ module.exports = {
   buatPesanan,
   uploadBuktiBayar,
   verifikasiPembayaran,
+  refundPesanan,
+  selesaikanRefund,
   getRiwayatPesanan,
   getDetailPesanan,
   getAllPesanan,

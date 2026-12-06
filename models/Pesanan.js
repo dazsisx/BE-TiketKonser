@@ -127,6 +127,50 @@ const Pesanan = sequelize.define('Pesanan', {
     type: DataTypes.STRING(64),
     allowNull: true,
   },
+  // ----- Admin utama (lihat migrations/20261205_admin_utama_akun_audit_refund.sql) -----
+  // Siapa yang menyetujui/menolak pembayaran secara manual, kapan, dan catatannya.
+  diverifikasi_oleh: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: { model: 'users', key: 'id' },
+  },
+  diverifikasi_pada: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  catatan_verifikasi: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
+  // Pengembalian dana untuk pesanan yang sudah lunas lalu dibatalkan: tunai | menunggu | manual | berhasil.
+  refund_status: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+    validate: {
+      isIn: { args: [['tunai', 'menunggu', 'manual', 'berhasil']], msg: 'refund_status tidak valid' },
+    },
+  },
+  refund_jumlah: {
+    type: DataTypes.DECIMAL(14, 2),
+    allowNull: true,
+  },
+  refund_oleh: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: { model: 'users', key: 'id' },
+  },
+  refund_pada: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  refund_ref: {
+    type: DataTypes.STRING(100),
+    allowNull: true,
+  },
+  refund_catatan: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
 }, {
   tableName: 'pesanan',
   indexes: [

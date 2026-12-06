@@ -62,6 +62,11 @@ const getDashboard = async (req, res) => {
     // Total artis
     const totalArtis = await Artis.count();
 
+    // Pesanan yang sudah dibatalkan tetapi dana pembelinya belum selesai dikembalikan (perlu tindakan admin)
+    const refundTertunda = await Pesanan.count({
+      where: { refund_status: { [Op.in]: ['menunggu', 'manual'] } },
+    });
+
     // 5 acara terdekat (mulai hari ini, WIB); acara yang sudah lewat tidak ditampilkan
     const topEvent = await Event.findAll({
       where: { tanggal: { [Op.gte]: startOfDayWIB(new Date()) } },
@@ -124,6 +129,9 @@ const getDashboard = async (req, res) => {
           // Statistik pesanan offline
           total_pesanan_offline: totalPesananOffline,
           pendapatan_offline: pendapatanOffline || 0,
+
+          // Refund yang belum selesai (status menunggu / manual)
+          refund_tertunda: refundTertunda,
         },
 
         // FE membaca `poster` (sama dengan GET /api/event); kolom aslinya image_url / banner

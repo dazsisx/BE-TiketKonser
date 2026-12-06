@@ -5,6 +5,7 @@ const { resolveKategoriEvent, KATEGORI_EVENT, KELOMPOK_EVENT } = require('../uti
 const { normalizeKota, guessKota } = require('../utils/kotaEvent');
 const { resolveVenueLayout, VENUE_LAYOUT_KEYS } = require('../utils/venueLayout');
 const { normalizeTanggalWIB } = require('../utils/tanggalEvent');
+const { catat, bedaField } = require('../services/auditService');
 
 // Status event di database (ENUM events.status). 'aktif' = penjualan dibuka.
 const STATUS_EVENT = ['draft', 'aktif', 'ditutup', 'selesai'];
@@ -189,18 +190,35 @@ const createEvent = async (req, res) => {
       });
     }
 
-    const event = await Event.create({
-      nama_event,
-      deskripsi: deskripsi || null,
-      tanggal: normalizeTanggalWIB(tanggal),
-      lokasi,
-      // kosong -> ditebak dari lokasi (null kalau tidak dikenal)
-      kota: normalizeKota(kota) ?? guessKota(lokasi),
-      artist_id: resolvedArtistId,
-      kategori_event: resolvedKategori,
-      venue_layout: resolvedLayout,
-      image_url: req.file ? req.file.path : null,
-      status: resolvedStatus,
+    const event = await sequelize.transaction(async (t) => {
+      const baru = await Event.create(
+        {
+          nama_event,
+          deskripsi: deskripsi || null,
+          tanggal: normalizeTanggalWIB(tanggal),
+          lokasi,
+          // kosong -> ditebak dari lokasi (null kalau tidak dikenal)
+          kota: normalizeKota(kota) ?? guessKota(lokasi),
+          artist_id: resolvedArtistId,
+          kategori_event: resolvedKategori,
+          venue_layout: resolvedLayout,
+          image_url: req.file ? req.file.path : null,
+          status: resolvedStatus,
+        },
+        { transaction: t }
+      );
+      await catat(
+        req,
+        {
+          aksi: 'event.buat',
+          entitas: 'event',
+          entitas_id: baru.id,
+          ringkasan: `Membuat event "${baru.nama_event}" (status ${baru.status}, ${baru.lokasi})`,
+          sesudah: { nama_event: baru.nama_event, tanggal: baru.tanggal, lokasi: baru.lokasi, status: baru.status, artist_id: baru.artist_id },
+        },
+        { transaction: t }
+      );
+      return baru;
     });
     saved = true;
 
@@ -281,17 +299,40 @@ const updateEvent = async (req, res) => {
 
     const oldPoster = event.image_url || event.banner || event.poster || null;
 
-    await event.update({
-      nama_event: nama_event || event.nama_event,
-      deskripsi: deskripsi !== undefined ? deskripsi : event.deskripsi,
-      tanggal: tanggal ? normalizeTanggalWIB(tanggal) : event.tanggal,
-      lokasi: nextLokasi,
-      kota: nextKota,
-      artist_id: resolvedArtistId,
-      kategori_event: nextKategori,
-      venue_layout: nextLayout,
-      image_url: nextImageUrl,
-      status: nextStatus,
+    const CATAT_FIELD = ['nama_event', 'tanggal', 'lokasi', 'kota', 'artist_id', 'kategori_event', 'venue_layout', 'status', 'image_url', 'deskripsi'];
+    await sequelize.transaction(async (t) => {
+      const lama = event.toJSON();
+      await event.update(
+        {
+          nama_event: nama_event || event.nama_event,
+          deskripsi: deskripsi !== undefined ? deskripsi : event.deskripsi,
+          tanggal: tanggal ? normalizeTanggalWIB(tanggal) : event.tanggal,
+          lokasi: nextLokasi,
+          kota: nextKota,
+          artist_id: resolvedArtistId,
+          kategori_event: nextKategori,
+          venue_layout: nextLayout,
+          image_url: nextImageUrl,
+          status: nextStatus,
+        },
+        { transaction: t }
+      );
+      const beda = bedaField(lama, event.toJSON(), CATAT_FIELD);
+      if (beda) {
+        // Deskripsi panjang tidak disalin ke audit; cukup ditandai berubah.
+        if (beda.sesudah.deskripsi !== undefined) { beda.sebelum.deskripsi = '(diubah)'; beda.sesudah.deskripsi = '(diubah)'; }
+        await catat(
+          req,
+          {
+            aksi: 'event.ubah',
+            entitas: 'event',
+            entitas_id: event.id,
+            ringkasan: `Mengubah event "${lama.nama_event}": ${Object.keys(beda.sesudah).join(', ')}`,
+            ...beda,
+          },
+          { transaction: t }
+        );
+      }
     });
     saved = true;
 
@@ -360,6 +401,17 @@ const deleteEvent = async (req, res) => {
       // Kategori tiket tanpa pesanan dihapus eksplisit, tidak bergantung pada ON DELETE di DB
       await KategoriTiket.destroy({ where: { event_id: event.id }, transaction: t });
       await event.destroy({ transaction: t });
+      await catat(
+        req,
+        {
+          aksi: 'event.hapus',
+          entitas: 'event',
+          entitas_id: event.id,
+          ringkasan: `Menghapus event "${event.nama_event}" (tanpa pesanan)`,
+          sebelum: { nama_event: event.nama_event, tanggal: event.tanggal, status: event.status },
+        },
+        { transaction: t }
+      );
 
       posterPaths.push(...[event.image_url, event.banner].filter(Boolean));
     });
@@ -405,7 +457,22 @@ const tutupEvent = async (req, res) => {
       });
     }
 
-    await event.update({ status: 'ditutup' });
+    const statusLama = event.status;
+    await sequelize.transaction(async (t) => {
+      await event.update({ status: 'ditutup' }, { transaction: t });
+      await catat(
+        req,
+        {
+          aksi: 'event.tutup',
+          entitas: 'event',
+          entitas_id: event.id,
+          ringkasan: `Menutup penjualan tiket event "${event.nama_event}"`,
+          sebelum: { status: statusLama },
+          sesudah: { status: 'ditutup' },
+        },
+        { transaction: t }
+      );
+    });
 
     return res.status(200).json({
       success: true,
@@ -435,7 +502,22 @@ const bukaEvent = async (req, res) => {
       });
     }
 
-    await event.update({ status: 'aktif' });
+    const statusLama = event.status;
+    await sequelize.transaction(async (t) => {
+      await event.update({ status: 'aktif' }, { transaction: t });
+      await catat(
+        req,
+        {
+          aksi: 'event.buka',
+          entitas: 'event',
+          entitas_id: event.id,
+          ringkasan: `Membuka penjualan tiket event "${event.nama_event}"`,
+          sebelum: { status: statusLama },
+          sesudah: { status: 'aktif' },
+        },
+        { transaction: t }
+      );
+    });
 
     return res.status(200).json({
       success: true,

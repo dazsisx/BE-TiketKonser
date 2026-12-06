@@ -39,7 +39,7 @@ async function mulai(label, opts = {}) {
   // Env HARUS diset sebelum require('../../models'): dotenv tidak menimpa variabel yang sudah ada.
   Object.assign(process.env, {
     DB_NAME: dbName, DB_USER: c.user, DB_PASSWORD: c.password || 'x', DB_HOST: c.host, DB_PORT: String(c.port),
-    DB_SSL: 'false', JWT_SECRET: 'test-jwt-secret', QR_SECRET: 'q'.repeat(40),
+    DB_SSL: 'false', JWT_SECRET: 'test-jwt-secret', JWT_EXPIRES_IN: '1h', QR_SECRET: 'q'.repeat(40),
     MIDTRANS_SERVER_KEY: 'SB-Mid-server-test', FRONTEND_URL: 'http://localhost:3000',
     RESEND_API_KEY: 're_test_key', NODE_ENV: 'test',
   });
@@ -51,7 +51,7 @@ async function mulai(label, opts = {}) {
   await models.sequelize.sync({ force: true });
   const db = new Client({ ...c, database: dbName });
   await db.connect();
-  await db.query('DROP TABLE IF EXISTS event_petugas, shift_kasir CASCADE');
+  await db.query('DROP TABLE IF EXISTS event_petugas, shift_kasir, audit_log CASCADE');
   if (opts.petaMigrasi !== false) await jalankanMigrasi(db, semuaMigrasi());
 
   const jwt = require('jsonwebtoken');
@@ -59,14 +59,23 @@ async function mulai(label, opts = {}) {
   const app = express();
   app.use(express.json());
   app.use('/api/offline', require('../../routes/offlineRoutes'));
+  // Router lain (akun, audit, laporan semua kanal, pesanan/refund, login, event/kategori/artis) untuk tes admin utama.
+  app.use('/api/admin', require('../../routes/adminRoutes'));
+  app.use('/api/auth', require('../../routes/authRoutes'));
+  app.use('/api/pesanan', require('../../routes/pesananRoutes'));
+  app.use('/api/event', require('../../routes/eventRoutes'));
+  app.use('/api/kategori-tiket', require('../../routes/kategoriTiketRoutes'));
+  app.use('/api/artis', require('../../routes/artisRoutes'));
+  app.use('/api/dashboard', require('../../routes/dashboardRoutes'));
   app.use((err, req, res, next) => res.status(err.status || 500).json({ success: false, message: err.message })); // eslint-disable-line no-unused-vars
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}/api/offline`;
+  const root = `http://127.0.0.1:${server.address().port}/api`;
+  const base = `${root}/offline`;
 
   // ---- mock fetch (Midtrans + Resend); permintaan ke server tes sendiri diteruskan ----
   const realFetch = global.fetch;
-  const mock = { panggilan: [], status: {}, snapGagal: false, emailGagal: false, emailTerkirim: [] };
+  const mock = { panggilan: [], status: {}, snapGagal: false, emailGagal: false, emailTerkirim: [], refund: null, refundBody: [] };
   global.fetch = async (url, init = {}) => {
     const u = String(url);
     if (u.startsWith('http://127.0.0.1')) return realFetch(url, init);
@@ -83,6 +92,14 @@ async function mulai(label, opts = {}) {
       return s ? json(200, { status_code: '200', ...s }) : json(404, { status_code: '404' });
     }
     if (u.includes('/v2/') && u.endsWith('/cancel')) return json(200, { status_code: '200' });
+    if (u.includes('/v2/') && u.endsWith('/refund')) {
+      // Default: gateway tidak terjangkau (perilaku sebelum fitur refund). Tes mengatur mock.refund = (body) => ({ http, body }).
+      if (!mock.refund) throw new Error('refund tidak di-mock');
+      const b = JSON.parse(init.body);
+      mock.refundBody.push(b);
+      const r = mock.refund(b, u);
+      return json(r.http ?? 200, r.body);
+    }
     if (u.includes('api.resend.com')) {
       if (mock.emailGagal) return json(500, { name: 'application_error', message: 'gagal', statusCode: 500 });
       mock.emailTerkirim.push(JSON.parse(init.body));
@@ -92,9 +109,9 @@ async function mulai(label, opts = {}) {
   };
 
   const token = (user) => jwt.sign({ id: user.id }, process.env.JWT_SECRET, { expiresIn: '1h' });
-  const klien = (user) => {
+  const klien = (user, awalan = base) => {
     const panggil = async (method, p, body, headers = {}) => {
-      const res = await realFetch(`${base}${p}`, {
+      const res = await realFetch(`${awalan}${p}`, {
         method,
         headers: { 'Content-Type': 'application/json', ...(user ? { Authorization: `Bearer ${token(user)}` } : {}), ...headers },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -108,9 +125,13 @@ async function mulai(label, opts = {}) {
     return {
       get: (p, h) => panggil('GET', p, undefined, h),
       post: (p, b, h) => panggil('POST', p, b ?? {}, h),
+      patch: (p, b, h) => panggil('PATCH', p, b ?? {}, h),
+      put: (p, b, h) => panggil('PUT', p, b ?? {}, h),
       delete: (p) => panggil('DELETE', p),
     };
   };
+  // Klien untuk seluruh /api (mis. api(user).get('/admin/akun'))
+  const api = (user) => klien(user, root);
 
   // ---- fabrik data ----
   let n = 0;
@@ -141,7 +162,7 @@ async function mulai(label, opts = {}) {
     await admin.end();
   };
 
-  return { models, sequelize: models.sequelize, db, klien, token, f, mock, selesai, base, dbName };
+  return { models, sequelize: models.sequelize, db, klien, api, token, f, mock, selesai, base, root, dbName };
 }
 
 module.exports = { mulai, jalankanMigrasi, semuaMigrasi, cfg };

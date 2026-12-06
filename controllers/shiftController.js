@@ -4,6 +4,7 @@ const { Op, fn, col, literal } = require('sequelize');
 const { sequelize, ShiftKasir, User } = require('../models');
 const { hitungRincian, shiftTerbukaUser, shiftWajib, bulat2 } = require('../services/shiftService');
 const { parseRentang } = require('../utils/rentangWib');
+const { catat, rupiah } = require('../services/auditService');
 
 const MAKS_UANG = 1e11; // batas wajar agar tidak melebihi NUMERIC(14,2)
 
@@ -149,6 +150,22 @@ const tutupShift = async (req, res) => {
 
       await shift.update(
         { ditutup_pada: akhir, kas_tunai_sistem: sistem, kas_tunai_hitung: hitung, selisih, catatan, hitung_otomatis: otomatis },
+        { transaction: t }
+      );
+      // Penutupan shift menyangkut uang: selalu tercatat (siapa yang menutup, selisih kas, dan apakah ditutup admin).
+      const milikLain = Number(shift.user_id) !== Number(req.user.id);
+      await catat(
+        req,
+        {
+          aksi: olehAdmin && milikLain ? 'shift.tutup_admin' : 'shift.tutup',
+          entitas: 'shift',
+          entitas_id: shift.id,
+          ringkasan:
+            `${olehAdmin && milikLain ? 'Admin menutup' : 'Menutup'} shift kasir #${shift.id} (petugas #${shift.user_id}). ` +
+            `Kas sistem ${rupiah(sistem)}, kas dihitung ${rupiah(hitung)}, selisih ${selisih === 0 ? 'nol' : `${selisih < 0 ? 'KURANG' : 'LEBIH'} ${rupiah(Math.abs(selisih))}`}` +
+            (otomatis ? ' (dicatat otomatis)' : ''),
+          sesudah: { kas_tunai_sistem: sistem, kas_tunai_hitung: hitung, selisih },
+        },
         { transaction: t }
       );
       return { shiftId: shift.id, rincian };

@@ -1,5 +1,6 @@
 const { sequelize, KategoriTiket, Event, Pesanan } = require('../models');
 const { resolveAreaTiket, AREA_KEYS, LABEL_BY_KEY } = require('../utils/areaTiket');
+const { catat, bedaField, rupiah } = require('../services/auditService');
 
 const httpError = (status, message) => {
   const err = new Error(message);
@@ -126,13 +127,30 @@ const createKategori = async (req, res) => {
 
     const resolvedArea = await validateArea(area, event.id);
 
-    const kategori = await KategoriTiket.create({
-      event_id,
-      nama_kelas,
-      harga: hargaNum,
-      kuota: kuotaNum,
-      terjual: 0,
-      area: resolvedArea,
+    const kategori = await sequelize.transaction(async (t) => {
+      const baru = await KategoriTiket.create(
+        {
+          event_id,
+          nama_kelas,
+          harga: hargaNum,
+          kuota: kuotaNum,
+          terjual: 0,
+          area: resolvedArea,
+        },
+        { transaction: t }
+      );
+      await catat(
+        req,
+        {
+          aksi: 'kategori.buat',
+          entitas: 'kategori_tiket',
+          entitas_id: baru.id,
+          ringkasan: `Menambah kategori tiket "${nama_kelas}" pada event "${event.nama_event}" (harga ${rupiah(hargaNum)}, kuota ${kuotaNum})`,
+          sesudah: { event_id: event.id, nama_kelas, harga: hargaNum, kuota: kuotaNum, area: resolvedArea },
+        },
+        { transaction: t }
+      );
+      return baru;
     });
 
     return res.status(201).json({
@@ -188,6 +206,8 @@ const updateKategori = async (req, res) => {
       const nextArea =
         area === undefined ? row.area : await validateArea(area, row.event_id, { exceptId: row.id, transaction: t });
 
+      // harga dicatat sebagai angka (kolom DECIMAL dibaca sebagai teks), supaya sebelum/sesudah sejenis
+      const lama = { nama_kelas: row.nama_kelas, harga: Number(row.harga), kuota: row.kuota, area: row.area };
       await row.update(
         {
           nama_kelas: nama_kelas || row.nama_kelas,
@@ -197,6 +217,27 @@ const updateKategori = async (req, res) => {
         },
         { transaction: t }
       );
+
+      // Harga dan kuota menentukan uang: setiap perubahan dicatat (sebelum -> sesudah)
+      const beda = bedaField(lama, { ...row.toJSON(), harga: Number(row.harga) }, ['nama_kelas', 'harga', 'kuota', 'area']);
+      if (beda) {
+        const bagian = [];
+        if (beda.sesudah.harga !== undefined) bagian.push(`harga ${rupiah(beda.sebelum.harga)} → ${rupiah(beda.sesudah.harga)}`);
+        if (beda.sesudah.kuota !== undefined) bagian.push(`kuota ${beda.sebelum.kuota} → ${beda.sesudah.kuota}`);
+        if (beda.sesudah.nama_kelas !== undefined) bagian.push(`nama "${beda.sebelum.nama_kelas}" → "${beda.sesudah.nama_kelas}"`);
+        if (beda.sesudah.area !== undefined) bagian.push('area');
+        await catat(
+          req,
+          {
+            aksi: 'kategori.ubah',
+            entitas: 'kategori_tiket',
+            entitas_id: row.id,
+            ringkasan: `Mengubah kategori tiket "${lama.nama_kelas}" (event #${row.event_id}): ${bagian.join(', ')}`,
+            ...beda,
+          },
+          { transaction: t }
+        );
+      }
       return row;
     });
 
@@ -253,6 +294,17 @@ const deleteKategori = async (req, res) => {
       }
 
       await kategori.destroy({ transaction: t });
+      await catat(
+        req,
+        {
+          aksi: 'kategori.hapus',
+          entitas: 'kategori_tiket',
+          entitas_id: kategori.id,
+          ringkasan: `Menghapus kategori tiket "${kategori.nama_kelas}" (event #${kategori.event_id}, harga ${rupiah(kategori.harga)}, kuota ${kategori.kuota})`,
+          sebelum: { nama_kelas: kategori.nama_kelas, harga: Number(kategori.harga), kuota: kategori.kuota, event_id: kategori.event_id },
+        },
+        { transaction: t }
+      );
     });
 
     return res.status(200).json({

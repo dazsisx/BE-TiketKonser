@@ -4,6 +4,8 @@ const {
   buatPesanan,
   uploadBuktiBayar,
   verifikasiPembayaran,
+  refundPesanan,
+  selesaikanRefund,
   getRiwayatPesanan,
   getDetailPesanan,
   getAllPesanan,
@@ -53,5 +55,11 @@ router.post(
 
 // PATCH /api/pesanan/:id/verifikasi   — verifikasi pembayaran (admin)
 router.patch('/:id/verifikasi', protect, adminOnly, verifikasiPembayaran);
+
+// POST /api/pesanan/:id/refund         — batalkan + refund pesanan online yang sudah lunas (admin); ulangi bila refund 'menunggu'
+router.post('/:id/refund', protect, adminOnly, refundPesanan);
+
+// POST /api/pesanan/:id/refund/selesai — tandai refund menunggu/manual sudah selesai (admin)
+router.post('/:id/refund/selesai', protect, adminOnly, selesaikanRefund);
 
 module.exports = router;

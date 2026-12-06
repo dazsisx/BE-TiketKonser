@@ -1,4 +1,5 @@
-const { Artis, Event } = require('../models');
+const { sequelize, Artis, Event } = require('../models');
+const { catat, bedaField } = require('../services/auditService');
 const { removeUploadFile, removeUploadFileIfUnused } = require('../utils/uploadPaths');
 
 // Hapus file foto lama hanya jika tidak ada artis lain yang masih memakainya
@@ -72,11 +73,22 @@ const createArtis = async (req, res) => {
       });
     }
 
-    const artis = await Artis.create({
-      nama,
-      bio: bio || null,
-      genre: genre || null,
-      foto: req.file ? req.file.path : null,
+    const artis = await sequelize.transaction(async (t) => {
+      const baru = await Artis.create(
+        {
+          nama,
+          bio: bio || null,
+          genre: genre || null,
+          foto: req.file ? req.file.path : null,
+        },
+        { transaction: t }
+      );
+      await catat(
+        req,
+        { aksi: 'artis.buat', entitas: 'artis', entitas_id: baru.id, ringkasan: `Menambah artis "${baru.nama}"`, sesudah: { nama: baru.nama, genre: baru.genre } },
+        { transaction: t }
+      );
+      return baru;
     });
     saved = true;
 
@@ -122,11 +134,26 @@ const updateArtis = async (req, res) => {
 
     const oldFoto = artis.foto;
 
-    await artis.update({
-      nama: nama || artis.nama,
-      bio: bio !== undefined ? bio : artis.bio,
-      genre: genre !== undefined ? genre : artis.genre,
-      foto: req.file ? req.file.path : artis.foto,
+    await sequelize.transaction(async (t) => {
+      const lama = artis.toJSON();
+      await artis.update(
+        {
+          nama: nama || artis.nama,
+          bio: bio !== undefined ? bio : artis.bio,
+          genre: genre !== undefined ? genre : artis.genre,
+          foto: req.file ? req.file.path : artis.foto,
+        },
+        { transaction: t }
+      );
+      const beda = bedaField(lama, artis.toJSON(), ['nama', 'genre', 'foto', 'bio']);
+      if (beda) {
+        if (beda.sesudah.bio !== undefined) { beda.sebelum.bio = '(diubah)'; beda.sesudah.bio = '(diubah)'; }
+        await catat(
+          req,
+          { aksi: 'artis.ubah', entitas: 'artis', entitas_id: artis.id, ringkasan: `Mengubah artis "${lama.nama}": ${Object.keys(beda.sesudah).join(', ')}`, ...beda },
+          { transaction: t }
+        );
+      }
     });
     saved = true;
 
@@ -179,7 +206,14 @@ const deleteArtis = async (req, res) => {
       });
     }
 
-    await artis.destroy();
+    await sequelize.transaction(async (t) => {
+      await artis.destroy({ transaction: t });
+      await catat(
+        req,
+        { aksi: 'artis.hapus', entitas: 'artis', entitas_id: artis.id, ringkasan: `Menghapus artis "${artis.nama}"`, sebelum: { nama: artis.nama, genre: artis.genre } },
+        { transaction: t }
+      );
+    });
 
     // Hapus foto hanya setelah record berhasil dihapus
     if (artis.foto) await removeFotoIfUnused(artis.foto);
