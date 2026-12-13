@@ -17,6 +17,7 @@ const offlineRoutes = require('./routes/offlineRoutes');
 const tiketRoutes = require('./routes/tiketRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const notifikasiRoutes = require('./routes/notifikasiRoutes');
 const { pastikanSkema } = require('./utils/cekSkema');
 const { assertQrSecret } = require('./services/tiketService');
 const { kadaluarsakanSemuaLewat } = require('./services/pembayaranService');
@@ -55,6 +56,7 @@ app.use('/api/offline', offlineRoutes);
 app.use('/api/tiket', tiketRoutes);
 app.use('/api/wishlist', wishlistRoutes);
 app.use('/api/admin', adminRoutes); // akun, log aktivitas, laporan semua kanal (khusus admin)
+app.use('/api/notifikasi', notifikasiRoutes); // notifikasi untuk user dan admin
 
 // Route default
 app.get('/', (req, res) => {

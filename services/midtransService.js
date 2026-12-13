@@ -99,6 +99,14 @@ const getTransactionStatus = async (orderId) => {
   } catch {
     result = null;
   }
+  
+  // Tangani 403 Access Denied secara khusus
+  if (response.status === 403) {
+    const error = new Error(result?.error_message || 'Access denied - kredensial Midtrans tidak valid');
+    error.status = 403;
+    throw error;
+  }
+  
   // Midtrans kadang membalas HTTP 200 dengan status_code "404" di dalam body.
   if (response.status === 404 || (result && String(result.status_code) === '404')) return null;
   if (!response.ok || !result || typeof result.transaction_status !== 'string') {

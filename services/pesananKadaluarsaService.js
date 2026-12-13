@@ -17,23 +17,44 @@ let berjalan = false;
 const prosesSatu = async (pesanan) => {
   const umurMenit = (Date.now() - new Date(pesanan.createdAt).getTime()) / 60000;
 
-  if (isConfigured() && pesanan.gateway_order_id) {
-    // Jika gagal (jaringan/Midtrans error) → lempar error, pesanan dicoba lagi di putaran berikutnya.
-    const status = await getTransactionStatus(pesanan.gateway_order_id);
+  // Jika tidak ada gateway_order_id = transfer manual, langsung tutup tanpa cek Midtrans
+  if (!pesanan.gateway_order_id) {
+    await tutupTanpaBayar(pesanan.id, 'kadaluarsa');
+    return 'kadaluarsa';
+  }
 
-    if (status) {
-      const hasil = await terapkanStatusGateway(
-        pesanan.id,
-        status.transaction_status,
-        status.fraud_status
-      );
-      // lunas / kadaluarsa / ditolak sudah ditangani di atas.
-      if (hasil.hasil !== 'tetap') return hasil.hasil;
-      // Masih pending di Midtrans: beri waktu sebentar, lalu paksa batal.
-      if (umurMenit < ONLINE_EXPIRY_MENIT + HARD_LIMIT_MENIT) return 'tunggu';
-      await cancelTransaction(pesanan.gateway_order_id);
+  // Jika Midtrans dikonfigurasi, cek status pembayaran
+  if (isConfigured()) {
+    try {
+      const status = await getTransactionStatus(pesanan.gateway_order_id);
+
+      if (status) {
+        const hasil = await terapkanStatusGateway(
+          pesanan.id,
+          status.transaction_status,
+          status.fraud_status
+        );
+        // lunas / kadaluarsa / ditolak sudah ditangani di atas.
+        if (hasil.hasil !== 'tetap') return hasil.hasil;
+        // Masih pending di Midtrans: beri waktu sebentar, lalu paksa batal.
+        if (umurMenit < ONLINE_EXPIRY_MENIT + HARD_LIMIT_MENIT) return 'tunggu';
+        await cancelTransaction(pesanan.gateway_order_id);
+      }
+      // status null = pembeli belum memilih metode bayar di Midtrans → aman ditutup.
+    } catch (error) {
+      // Jika error 403 (Access Denied) = kredensial salah, skip cek Midtrans
+      if (error.status === 403 || (error.message && error.message.includes('Access denied'))) {
+        console.warn(`⚠️ Midtrans 403 untuk pesanan #${pesanan.id}, skip cek status (kredensial mungkin salah)`);
+        // Langsung tutup pesanan tanpa cek Midtrans lagi
+        if (umurMenit >= ONLINE_EXPIRY_MENIT + GRACE_MENIT) {
+          await tutupTanpaBayar(pesanan.id, 'kadaluarsa');
+          return 'kadaluarsa';
+        }
+        return 'tunggu';
+      }
+      // Error lain (network, timeout) → lempar agar dicoba lagi nanti
+      throw error;
     }
-    // status null = pembeli belum memilih metode bayar di Midtrans → aman ditutup.
   }
 
   await tutupTanpaBayar(pesanan.id, 'kadaluarsa');

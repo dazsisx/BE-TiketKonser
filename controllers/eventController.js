@@ -6,6 +6,7 @@ const { normalizeKota, guessKota } = require('../utils/kotaEvent');
 const { resolveVenueLayout, VENUE_LAYOUT_KEYS } = require('../utils/venueLayout');
 const { normalizeTanggalWIB } = require('../utils/tanggalEvent');
 const { catat, bedaField } = require('../services/auditService');
+const { notifEventDipublikasikan } = require('../services/notifikasiService');
 
 // Status event di database (ENUM events.status). 'aktif' = penjualan dibuka.
 const STATUS_EVENT = ['draft', 'aktif', 'ditutup', 'selesai'];
@@ -222,6 +223,15 @@ const createEvent = async (req, res) => {
     });
     saved = true;
 
+    if (event.status === 'aktif' && !event.published_notified_at) {
+      try {
+        await notifEventDipublikasikan(event);
+        await event.update({ published_notified_at: new Date() });
+      } catch (notificationError) {
+        console.error('Notifikasi publikasi event gagal:', notificationError.message);
+      }
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Event berhasil ditambahkan.',
@@ -300,6 +310,7 @@ const updateEvent = async (req, res) => {
     const oldPoster = event.image_url || event.banner || event.poster || null;
 
     const CATAT_FIELD = ['nama_event', 'tanggal', 'lokasi', 'kota', 'artist_id', 'kategori_event', 'venue_layout', 'status', 'image_url', 'deskripsi'];
+    const baruDipublikasikan = event.status !== 'aktif' && nextStatus === 'aktif' && !event.published_notified_at;
     await sequelize.transaction(async (t) => {
       const lama = event.toJSON();
       await event.update(
@@ -335,6 +346,15 @@ const updateEvent = async (req, res) => {
       }
     });
     saved = true;
+
+    if (baruDipublikasikan) {
+      try {
+        await notifEventDipublikasikan(event);
+        await event.update({ published_notified_at: new Date() });
+      } catch (notificationError) {
+        console.error('Notifikasi publikasi event gagal:', notificationError.message);
+      }
+    }
 
     // File lama dihapus hanya setelah DB berhasil diperbarui
     if (req.file && oldPoster && oldPoster !== nextImageUrl) {
@@ -518,6 +538,15 @@ const bukaEvent = async (req, res) => {
         { transaction: t }
       );
     });
+
+    if (statusLama !== 'aktif' && !event.published_notified_at) {
+      try {
+        await notifEventDipublikasikan(event);
+        await event.update({ published_notified_at: new Date() });
+      } catch (notificationError) {
+        console.error('Notifikasi publikasi event gagal:', notificationError.message);
+      }
+    }
 
     return res.status(200).json({
       success: true,

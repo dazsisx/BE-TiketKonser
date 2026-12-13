@@ -11,6 +11,7 @@ const Wishlist = require('./Wishlist');
 const EventPetugas = require('./EventPetugas');
 const ShiftKasir = require('./ShiftKasir');
 const AuditLog = require('./AuditLog');
+const Notifikasi = require('./Notifikasi');
 
 // ===== RELASI =====
 
@@ -65,6 +66,12 @@ User.hasMany(EventPetugas, { foreignKey: 'user_id', as: 'penugasan' });
 User.hasMany(ShiftKasir, { foreignKey: 'user_id', as: 'shift' });
 ShiftKasir.belongsTo(User, { foreignKey: 'user_id', as: 'petugas' });
 
+// User -> Notifikasi (1 user punya banyak notifikasi)
+User.hasMany(Notifikasi, { foreignKey: 'user_id', as: 'notifikasi' });
+Notifikasi.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+Pesanan.hasMany(Notifikasi, { foreignKey: 'pesanan_id', as: 'notifikasi' });
+Notifikasi.belongsTo(Pesanan, { foreignKey: 'pesanan_id', as: 'pesanan' });
+
 module.exports = {
   sequelize,
   User,
@@ -79,4 +86,5 @@ module.exports = {
   EventPetugas,
   ShiftKasir,
   AuditLog,
-};
+  Notifikasi,
+};

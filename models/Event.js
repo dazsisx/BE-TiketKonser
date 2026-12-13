@@ -78,6 +78,13 @@ const Event = sequelize.define('Event', {
     type: DataTypes.ENUM('draft', 'aktif', 'ditutup', 'selesai'),
     defaultValue: 'aktif',
   },
+  // Waktu pengumuman publik pertama. Setelah terisi, edit/pembukaan ulang tidak
+  // mengirim notifikasi "event baru" berulang kali.
+  published_notified_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    defaultValue: null,
+  },
 }, {
   tableName: 'events',
   timestamps: false,

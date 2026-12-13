@@ -19,6 +19,7 @@ const { normalizeEvent } = require('./eventController');
 const { whereAkses, assertBolehAksesEvent } = require('../utils/penugasan');
 const { parseRentang, escapeLike } = require('../utils/rentangWib');
 const { shiftTerbukaUser, shiftWajib } = require('../services/shiftService');
+const { notifTransaksiOffline } = require('../services/notifikasiService');
 
 const MAX_TIKET = 5; // sama dengan batas di model Pesanan
 const METODE_BAYAR = ['tunai', 'midtrans'];
@@ -265,6 +266,7 @@ const jualOffline = async (req, res) => {
     }
 
     const emailTerkirim = await kirimEtiketJikaAda(pesanan.id);
+    await notifTransaksiOffline(pesanan, req.user.id).catch((error) => console.error('Notif transaksi offline gagal:', error.message));
     return res.status(201).json({
       success: true,
       message: 'Transaksi offline berhasil.',

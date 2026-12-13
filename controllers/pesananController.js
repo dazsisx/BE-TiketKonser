@@ -27,6 +27,14 @@ const {
   getExpiryDate,
 } = require('../utils/otp');
 
+// Import notifikasi service
+const {
+  notifPesananDiterima,
+  notifPesananDitolak,
+  notifPesananBaru,
+  notifPembayaranLunas,
+} = require('../services/notifikasiService');
+
 const {
   normalisasiEmail,
   normalisasiTelepon,
@@ -116,6 +124,10 @@ const buatPesanan = async (req, res) => {
     });
     if (!user) throw httpError(404, 'Data pembeli tidak ditemukan.');
 
+    // Catat pesanan baru untuk admin segera setelah data pesanan atomik tersimpan.
+    // Kegagalan notifikasi tidak boleh membatalkan pesanan/pembayaran yang sah.
+    await notifPesananBaru(pesanan.pesanan).catch((error) => console.error('Notif pesanan baru gagal:', error.message));
+
     try {
       const payment = await createSnapTransaction({
         pesanan: pesanan.pesanan,
@@ -199,6 +211,9 @@ const uploadBuktiBayar = async (req, res) => {
       bukti_bayar: req.file.path,
     });
 
+    // Bukti bayar membutuhkan tindakan admin; jenis khusus membuat prioritasnya jelas.
+    await notifPesananBaru(pesanan, { source: 'payment-proof' });
+
     return res.status(200).json({
       success: true,
       message:
@@ -244,6 +259,12 @@ const midtransNotification = async (req, res) => {
       pesanan.status_bayar === 'pending'
     ) {
       const { sudahLunas } = await konfirmasiLunas(pesanan.id);
+      
+      // Kirim notifikasi ke user bahwa pembayaran berhasil
+      if (!sudahLunas && pesanan.order_type === 'online') {
+        await notifPembayaranLunas(pesanan);
+      }
+      
       // Pembelian di loket (offline) yang dibayar lewat Midtrans: kirim e-tiket ke email pembeli (jika diisi).
       if (!sudahLunas && pesanan.order_type === 'offline') {
         require('./offlineController').kirimEtiketJikaAda(pesanan.id).catch(() => {});
@@ -383,6 +404,13 @@ const verifikasiPembayaran = async (req, res) => {
 
     const data = pesanan.toJSON();
     data.tiket = aksi === 'setujui' ? await daftarTiket(pesanan.id, { sertakanQr: false }) : [];
+
+    // Kirim notifikasi ke user
+    if (aksi === 'setujui') {
+      await notifPesananDiterima(pesanan);
+    } else {
+      await notifPesananDitolak(pesanan, catatan);
+    }
 
     return res.status(200).json({
       success: true,
