@@ -51,7 +51,7 @@ const Event = sequelize.define('Event', {
   },
   artist_id: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    allowNull: true, // Nullable - gunakan event_artis untuk many-to-many relationship
     field: 'artist_id',
     references: {
       model: 'artis',

@@ -1,5 +1,5 @@
 const { Op } = require('sequelize');
-const { sequelize, Event, Artis, KategoriTiket, Pesanan } = require('../models');
+const { sequelize, Event, Artis, EventArtis, KategoriTiket, Pesanan } = require('../models');
 const { removeUploadFile, removeUploadFileIfUnused } = require('../utils/uploadPaths');
 const { resolveKategoriEvent, KATEGORI_EVENT, KELOMPOK_EVENT } = require('../utils/kategoriEvent');
 const { normalizeKota, guessKota } = require('../utils/kotaEvent');
@@ -89,7 +89,8 @@ const getAllEvent = async (req, res) => {
     const events = await Event.findAll({
       where,
       include: [
-        { model: Artis, as: 'artis', attributes: ['id', 'nama', 'foto', 'genre'] },
+        { model: Artis, as: 'artis', attributes: ['id', 'nama', 'foto', 'genre'] }, // backward compatibility
+        { model: Artis, as: 'artis_lineup', attributes: ['id', 'nama', 'foto', 'genre'], through: { attributes: ['urutan'] } },
         { model: KategoriTiket, as: 'kategori_tiket' },
       ],
       order: [['tanggal', 'ASC']],
@@ -116,7 +117,8 @@ const getEventById = async (req, res) => {
   try {
     const event = await Event.findByPk(req.params.id, {
       include: [
-        { model: Artis, as: 'artis' },
+        { model: Artis, as: 'artis' }, // backward compatibility
+        { model: Artis, as: 'artis_lineup', attributes: ['id', 'nama', 'foto', 'genre'], through: { attributes: ['urutan'] } },
         { model: KategoriTiket, as: 'kategori_tiket' },
       ],
     });
@@ -153,13 +155,26 @@ const getEventById = async (req, res) => {
 const createEvent = async (req, res) => {
   let saved = false;
   try {
-    const { nama_event, deskripsi, tanggal, lokasi, kota, artis_id, artist_id, kategori_event, venue_layout, status } = req.body;
-    const resolvedArtistId = Number(artis_id ?? artist_id);
+    const { 
+      nama_event, deskripsi, tanggal, lokasi, kota, 
+      artis_id, artist_id, artis_ids, // artis_ids = array untuk many-to-many
+      kategori_event, venue_layout, status 
+    } = req.body;
+    
+    // Parse artis_ids (bisa array atau JSON string dari FormData)
+    let artistIds = [];
+    if (artis_ids) {
+      artistIds = typeof artis_ids === 'string' ? JSON.parse(artis_ids) : artis_ids;
+    } else if (artis_id || artist_id) {
+      // Backward compatibility: single artist
+      artistIds = [Number(artis_id ?? artist_id)];
+    }
+    
     const resolvedKategori = resolveKategoriEvent(kategori_event);
     if (kategori_event && !resolvedKategori) {
       return res.status(400).json({ success: false, message: 'Kategori event tidak dikenal.' });
     }
-    // kosong = otomatis (FE menebak denah dari lokasi)
+    
     const resolvedLayout = resolveVenueLayout(venue_layout);
     if (hasValue(venue_layout) && !resolvedLayout) {
       return res.status(400).json({
@@ -167,7 +182,7 @@ const createEvent = async (req, res) => {
         message: `Denah venue tidak dikenal. Pilihan: ${VENUE_LAYOUT_KEYS.join(', ')}.`,
       });
     }
-    // kosong = langsung dijual (perilaku lama)
+    
     const resolvedStatus = hasValue(status) ? String(status).trim().toLowerCase() : 'aktif';
     if (!STATUS_EVENT.includes(resolvedStatus)) {
       return res.status(400).json({
@@ -176,19 +191,22 @@ const createEvent = async (req, res) => {
       });
     }
 
-    if (!nama_event || !tanggal || !lokasi || !resolvedArtistId) {
+    if (!nama_event || !tanggal || !lokasi) {
       return res.status(400).json({
         success: false,
-        message: 'Nama event, tanggal, lokasi, dan artis_id wajib diisi.',
+        message: 'Nama event, tanggal, dan lokasi wajib diisi.',
       });
     }
-
-    const artis = await Artis.findByPk(resolvedArtistId);
-    if (!artis) {
-      return res.status(404).json({
-        success: false,
-        message: 'Artis tidak ditemukan.',
-      });
+    
+    // Validate artis_ids jika ada
+    if (artistIds.length > 0) {
+      const validArtists = await Artis.findAll({ where: { id: artistIds } });
+      if (validArtists.length !== artistIds.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Satu atau lebih artis tidak ditemukan.',
+        });
+      }
     }
 
     const event = await sequelize.transaction(async (t) => {
@@ -198,9 +216,8 @@ const createEvent = async (req, res) => {
           deskripsi: deskripsi || null,
           tanggal: normalizeTanggalWIB(tanggal),
           lokasi,
-          // kosong -> ditebak dari lokasi (null kalau tidak dikenal)
           kota: normalizeKota(kota) ?? guessKota(lokasi),
-          artist_id: resolvedArtistId,
+          artist_id: artistIds[0] || null, // backward compatibility: simpan first artist
           kategori_event: resolvedKategori,
           venue_layout: resolvedLayout,
           image_url: req.file ? req.file.path : null,
@@ -208,14 +225,33 @@ const createEvent = async (req, res) => {
         },
         { transaction: t }
       );
+      
+      // Insert ke event_artis (many-to-many)
+      if (artistIds.length > 0) {
+        await EventArtis.bulkCreate(
+          artistIds.map((artisId, index) => ({
+            event_id: baru.id,
+            artis_id: artisId,
+            urutan: index,
+          })),
+          { transaction: t }
+        );
+      }
+      
       await catat(
         req,
         {
           aksi: 'event.buat',
           entitas: 'event',
           entitas_id: baru.id,
-          ringkasan: `Membuat event "${baru.nama_event}" (status ${baru.status}, ${baru.lokasi})`,
-          sesudah: { nama_event: baru.nama_event, tanggal: baru.tanggal, lokasi: baru.lokasi, status: baru.status, artist_id: baru.artist_id },
+          ringkasan: `Membuat event "${baru.nama_event}" (status ${baru.status}, ${baru.lokasi}, ${artistIds.length} artis)`,
+          sesudah: { 
+            nama_event: baru.nama_event, 
+            tanggal: baru.tanggal, 
+            lokasi: baru.lokasi, 
+            status: baru.status, 
+            artis_ids: artistIds 
+          },
         },
         { transaction: t }
       );
@@ -270,7 +306,29 @@ const updateEvent = async (req, res) => {
       });
     }
 
-    const { nama_event, deskripsi, tanggal, lokasi, kota, artis_id, artist_id, status, kategori_event, venue_layout } = req.body;
+    const { nama_event, deskripsi, tanggal, lokasi, kota, artis_id, artist_id, artis_ids, status, kategori_event, venue_layout } = req.body;
+    
+    // Parse artis_ids (array atau JSON string)
+    let artistIds = [];
+    if (artis_ids) {
+      artistIds = typeof artis_ids === 'string' ? JSON.parse(artis_ids) : artis_ids;
+    } else if (artis_id || artist_id) {
+      // Backward compatibility: single artist
+      const id = Number(artis_id ?? artist_id);
+      if (id) artistIds = [id];
+    }
+    
+    // Validate artis_ids jika ada
+    if (artistIds.length > 0) {
+      const validArtists = await Artis.findAll({ where: { id: artistIds } });
+      if (validArtists.length !== artistIds.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Satu atau lebih artis tidak ditemukan.',
+        });
+      }
+    }
+    
     // undefined = tidak diubah; string kosong = hapus kategori; selain itu harus valid
     let nextKategori = event.kategori_event;
     if (kategori_event !== undefined) {
@@ -304,7 +362,6 @@ const updateEvent = async (req, res) => {
     // undefined = tidak diubah; string kosong = tebak ulang dari lokasi
     const nextLokasi = lokasi || event.lokasi;
     const nextKota = kota !== undefined ? (normalizeKota(kota) ?? guessKota(nextLokasi)) : event.kota;
-    const resolvedArtistId = Number(artis_id ?? artist_id ?? event.artist_id ?? event.artis_id);
     const nextImageUrl = req.file ? req.file.path : (req.body.image_url ?? req.body.poster ?? event.image_url ?? event.poster ?? null);
 
     const oldPoster = event.image_url || event.banner || event.poster || null;
@@ -320,7 +377,7 @@ const updateEvent = async (req, res) => {
           tanggal: tanggal ? normalizeTanggalWIB(tanggal) : event.tanggal,
           lokasi: nextLokasi,
           kota: nextKota,
-          artist_id: resolvedArtistId,
+          artist_id: artistIds[0] || null, // backward compatibility
           kategori_event: nextKategori,
           venue_layout: nextLayout,
           image_url: nextImageUrl,
@@ -328,6 +385,25 @@ const updateEvent = async (req, res) => {
         },
         { transaction: t }
       );
+      
+      // Update event_artis (many-to-many) jika artis_ids di-provide
+      if (artis_ids !== undefined) {
+        // Hapus existing relations
+        await EventArtis.destroy({ where: { event_id: event.id }, transaction: t });
+        
+        // Insert new relations
+        if (artistIds.length > 0) {
+          await EventArtis.bulkCreate(
+            artistIds.map((artisId, index) => ({
+              event_id: event.id,
+              artis_id: artisId,
+              urutan: index,
+            })),
+            { transaction: t }
+          );
+        }
+      }
+      
       const beda = bedaField(lama, event.toJSON(), CATAT_FIELD);
       if (beda) {
         // Deskripsi panjang tidak disalin ke audit; cukup ditandai berubah.
@@ -338,7 +414,7 @@ const updateEvent = async (req, res) => {
             aksi: 'event.ubah',
             entitas: 'event',
             entitas_id: event.id,
-            ringkasan: `Mengubah event "${lama.nama_event}": ${Object.keys(beda.sesudah).join(', ')}`,
+            ringkasan: `Mengubah event "${lama.nama_event}": ${Object.keys(beda.sesudah).join(', ')}${artis_ids !== undefined ? ` (${artistIds.length} artis)` : ''}`,
             ...beda,
           },
           { transaction: t }
@@ -384,10 +460,11 @@ const updateEvent = async (req, res) => {
 };
 
 // @desc    Hapus event
-// @route   DELETE /api/event/:id
+// @route   DELETE /api/event/:id?force=true
 // @access  Admin
 const deleteEvent = async (req, res) => {
   try {
+    const forceDelete = req.query.force === 'true';
     const posterPaths = [];
 
     await sequelize.transaction(async (t) => {
@@ -407,10 +484,11 @@ const deleteEvent = async (req, res) => {
         lock: t.LOCK.UPDATE,
       });
 
-      // Pesanan dalam status apa pun (pending/lunas/ditolak/kadaluarsa) adalah
-      // catatan transaksi, jadi event yang pernah dipesan tidak boleh dihapus.
+      // Hitung pesanan yang ada
       const jumlahPesanan = await Pesanan.count({ where: { event_id: event.id }, transaction: t });
-      if (jumlahPesanan > 0) {
+      
+      if (jumlahPesanan > 0 && !forceDelete) {
+        // Normal delete: reject jika ada pesanan
         const err = new Error(
           `Event tidak bisa dihapus karena sudah memiliki ${jumlahPesanan} pesanan. Gunakan "tutup penjualan" untuk menghentikan penjualan.`
         );
@@ -418,20 +496,65 @@ const deleteEvent = async (req, res) => {
         throw err;
       }
 
-      // Kategori tiket tanpa pesanan dihapus eksplisit, tidak bergantung pada ON DELETE di DB
-      await KategoriTiket.destroy({ where: { event_id: event.id }, transaction: t });
-      await event.destroy({ transaction: t });
-      await catat(
-        req,
-        {
-          aksi: 'event.hapus',
-          entitas: 'event',
-          entitas_id: event.id,
-          ringkasan: `Menghapus event "${event.nama_event}" (tanpa pesanan)`,
-          sebelum: { nama_event: event.nama_event, tanggal: event.tanggal, status: event.status },
-        },
-        { transaction: t }
-      );
+      if (forceDelete && jumlahPesanan > 0) {
+        // FORCE DELETE: Hapus cascade semua data terkait
+        const { Tiket, Wishlist, EventPetugas, Notifikasi } = require('../models');
+        
+        // 1. Hapus tiket dari pesanan event ini
+        const pesananIds = (await Pesanan.findAll({
+          where: { event_id: event.id },
+          attributes: ['id'],
+          transaction: t,
+          raw: true,
+        })).map(p => p.id);
+        
+        if (pesananIds.length > 0) {
+          await Tiket.destroy({ where: { pesanan_id: pesananIds }, transaction: t });
+          await Notifikasi.destroy({ where: { pesanan_id: pesananIds }, transaction: t });
+        }
+        
+        // 2. Hapus pesanan event ini
+        await Pesanan.destroy({ where: { event_id: event.id }, transaction: t });
+        
+        // 3. Hapus wishlist
+        await Wishlist.destroy({ where: { event_id: event.id }, transaction: t });
+        
+        // 4. Hapus penugasan petugas (event_petugas sudah punya ON DELETE CASCADE, tapi hapus eksplisit lebih aman)
+        await EventPetugas.destroy({ where: { event_id: event.id }, transaction: t });
+        
+        // 5. Hapus kategori tiket
+        await KategoriTiket.destroy({ where: { event_id: event.id }, transaction: t });
+        
+        // 6. Hapus event
+        await event.destroy({ transaction: t });
+        
+        await catat(
+          req,
+          {
+            aksi: 'event.force_hapus',
+            entitas: 'event',
+            entitas_id: event.id,
+            ringkasan: `FORCE DELETE event "${event.nama_event}" beserta ${jumlahPesanan} pesanan dan data terkait`,
+            sebelum: { nama_event: event.nama_event, tanggal: event.tanggal, status: event.status, jumlah_pesanan: jumlahPesanan },
+          },
+          { transaction: t }
+        );
+      } else {
+        // Normal delete tanpa pesanan
+        await KategoriTiket.destroy({ where: { event_id: event.id }, transaction: t });
+        await event.destroy({ transaction: t });
+        await catat(
+          req,
+          {
+            aksi: 'event.hapus',
+            entitas: 'event',
+            entitas_id: event.id,
+            ringkasan: `Menghapus event "${event.nama_event}" (tanpa pesanan)`,
+            sebelum: { nama_event: event.nama_event, tanggal: event.tanggal, status: event.status },
+          },
+          { transaction: t }
+        );
+      }
 
       posterPaths.push(...[event.image_url, event.banner].filter(Boolean));
     });
@@ -443,7 +566,7 @@ const deleteEvent = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Event berhasil dihapus.',
+      message: forceDelete ? 'Event dan semua data terkait berhasil dihapus (force delete).' : 'Event berhasil dihapus.',
     });
   } catch (error) {
     if (error.status) {

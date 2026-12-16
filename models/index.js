@@ -2,6 +2,7 @@ const sequelize = require('../config/database');
 const User = require('./User');
 const Artis = require('./Artis');
 const Event = require('./Event');
+const EventArtis = require('./EventArtis');
 const KategoriTiket = require('./KategoriTiket');
 const Pesanan = require('./Pesanan');
 const PasswordResetOtp = require('./PasswordResetOtp');
@@ -15,9 +16,27 @@ const Notifikasi = require('./Notifikasi');
 
 // ===== RELASI =====
 
-// Artis -> Event (1 artis punya banyak event)
+// Artis -> Event (1 artis punya banyak event) - DEPRECATED, gunakan event_artis untuk many-to-many
 Artis.hasMany(Event, { foreignKey: 'artist_id', as: 'events' });
 Event.belongsTo(Artis, { foreignKey: 'artist_id', as: 'artis' });
+
+// Event <-> Artis (many-to-many lewat event_artis junction table)
+Event.belongsToMany(Artis, { 
+  through: EventArtis, 
+  foreignKey: 'event_id', 
+  otherKey: 'artis_id',
+  as: 'artis_lineup' 
+});
+Artis.belongsToMany(Event, { 
+  through: EventArtis, 
+  foreignKey: 'artis_id', 
+  otherKey: 'event_id',
+  as: 'event_lineup' 
+});
+
+// Direct associations untuk EventArtis
+EventArtis.belongsTo(Event, { foreignKey: 'event_id', as: 'event' });
+EventArtis.belongsTo(Artis, { foreignKey: 'artis_id', as: 'artis' });
 
 // Event -> KategoriTiket (1 event punya banyak kategori tiket)
 Event.hasMany(KategoriTiket, { foreignKey: 'event_id', as: 'kategori_tiket' });
@@ -77,6 +96,7 @@ module.exports = {
   User,
   Artis,
   Event,
+  EventArtis,
   KategoriTiket,
   Pesanan,
   Tiket,
