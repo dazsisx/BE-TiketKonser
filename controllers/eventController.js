@@ -7,6 +7,7 @@ const { resolveVenueLayout, VENUE_LAYOUT_KEYS } = require('../utils/venueLayout'
 const { normalizeTanggalWIB } = require('../utils/tanggalEvent');
 const { catat, bedaField } = require('../services/auditService');
 const { notifEventDipublikasikan } = require('../services/notifikasiService');
+const { LineupError, parseLineupInput, resolveLineupIds } = require('../utils/lineupArtis');
 
 // Status event di database (ENUM events.status). 'aktif' = penjualan dibuka.
 const STATUS_EVENT = ['draft', 'aktif', 'ditutup', 'selesai'];
@@ -155,20 +156,11 @@ const getEventById = async (req, res) => {
 const createEvent = async (req, res) => {
   let saved = false;
   try {
-    const { 
-      nama_event, deskripsi, tanggal, lokasi, kota, 
-      artis_id, artist_id, artis_ids, // artis_ids = array untuk many-to-many
-      kategori_event, venue_layout, status 
-    } = req.body;
-    
-    // Parse artis_ids (bisa array atau JSON string dari FormData)
-    let artistIds = [];
-    if (artis_ids) {
-      artistIds = typeof artis_ids === 'string' ? JSON.parse(artis_ids) : artis_ids;
-    } else if (artis_id || artist_id) {
-      // Backward compatibility: single artist
-      artistIds = [Number(artis_id ?? artist_id)];
-    }
+    const { nama_event, deskripsi, tanggal, lokasi, kota, kategori_event, venue_layout, status } = req.body;
+
+    // Lineup artis: `artis` = [{id} | {nama, genre?}] (artis baru dibuat otomatis);
+    // format lama artis_ids / artis_id tetap diterima.
+    const lineupInput = parseLineupInput(req.body);
     
     const resolvedKategori = resolveKategoriEvent(kategori_event);
     if (kategori_event && !resolvedKategori) {
@@ -198,18 +190,10 @@ const createEvent = async (req, res) => {
       });
     }
     
-    // Validate artis_ids jika ada
-    if (artistIds.length > 0) {
-      const validArtists = await Artis.findAll({ where: { id: artistIds } });
-      if (validArtists.length !== artistIds.length) {
-        return res.status(404).json({
-          success: false,
-          message: 'Satu atau lebih artis tidak ditemukan.',
-        });
-      }
-    }
-
+    const artisDibuat = [];
+    let artistIds = [];
     const event = await sequelize.transaction(async (t) => {
+      artistIds = await resolveLineupIds(lineupInput.items, t, artisDibuat);
       const baru = await Event.create(
         {
           nama_event,
@@ -244,7 +228,7 @@ const createEvent = async (req, res) => {
           aksi: 'event.buat',
           entitas: 'event',
           entitas_id: baru.id,
-          ringkasan: `Membuat event "${baru.nama_event}" (status ${baru.status}, ${baru.lokasi}, ${artistIds.length} artis)`,
+          ringkasan: `Membuat event "${baru.nama_event}" (status ${baru.status}, ${baru.lokasi}, ${artistIds.length} artis${artisDibuat.length ? `, artis baru: ${artisDibuat.join(', ')}` : ''})`,
           sesudah: { 
             nama_event: baru.nama_event, 
             tanggal: baru.tanggal, 
@@ -274,6 +258,9 @@ const createEvent = async (req, res) => {
       data: normalizeEvent(event),
     });
   } catch (error) {
+    if (error instanceof LineupError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
     if (error.name === 'SequelizeValidationError') {
       return res.status(400).json({
         success: false,
@@ -306,28 +293,10 @@ const updateEvent = async (req, res) => {
       });
     }
 
-    const { nama_event, deskripsi, tanggal, lokasi, kota, artis_id, artist_id, artis_ids, status, kategori_event, venue_layout } = req.body;
-    
-    // Parse artis_ids (array atau JSON string)
-    let artistIds = [];
-    if (artis_ids) {
-      artistIds = typeof artis_ids === 'string' ? JSON.parse(artis_ids) : artis_ids;
-    } else if (artis_id || artist_id) {
-      // Backward compatibility: single artist
-      const id = Number(artis_id ?? artist_id);
-      if (id) artistIds = [id];
-    }
-    
-    // Validate artis_ids jika ada
-    if (artistIds.length > 0) {
-      const validArtists = await Artis.findAll({ where: { id: artistIds } });
-      if (validArtists.length !== artistIds.length) {
-        return res.status(404).json({
-          success: false,
-          message: 'Satu atau lebih artis tidak ditemukan.',
-        });
-      }
-    }
+    const { nama_event, deskripsi, tanggal, lokasi, kota, status, kategori_event, venue_layout } = req.body;
+
+    // provided=false -> lineup artis tidak diubah
+    const lineupInput = parseLineupInput(req.body);
     
     // undefined = tidak diubah; string kosong = hapus kategori; selain itu harus valid
     let nextKategori = event.kategori_event;
@@ -368,8 +337,13 @@ const updateEvent = async (req, res) => {
 
     const CATAT_FIELD = ['nama_event', 'tanggal', 'lokasi', 'kota', 'artist_id', 'kategori_event', 'venue_layout', 'status', 'image_url', 'deskripsi'];
     const baruDipublikasikan = event.status !== 'aktif' && nextStatus === 'aktif' && !event.published_notified_at;
+    const artisDibuat = [];
+    let artistIds = [];
     await sequelize.transaction(async (t) => {
       const lama = event.toJSON();
+      if (lineupInput.provided) {
+        artistIds = await resolveLineupIds(lineupInput.items, t, artisDibuat);
+      }
       await event.update(
         {
           nama_event: nama_event || event.nama_event,
@@ -377,7 +351,8 @@ const updateEvent = async (req, res) => {
           tanggal: tanggal ? normalizeTanggalWIB(tanggal) : event.tanggal,
           lokasi: nextLokasi,
           kota: nextKota,
-          artist_id: artistIds[0] || null, // backward compatibility
+          // backward compatibility: artist_id = headliner; tidak diubah bila lineup tidak dikirim
+          artist_id: lineupInput.provided ? (artistIds[0] || null) : event.artist_id,
           kategori_event: nextKategori,
           venue_layout: nextLayout,
           image_url: nextImageUrl,
@@ -386,8 +361,8 @@ const updateEvent = async (req, res) => {
         { transaction: t }
       );
       
-      // Update event_artis (many-to-many) jika artis_ids di-provide
-      if (artis_ids !== undefined) {
+      // Update event_artis (many-to-many) jika lineup artis dikirim
+      if (lineupInput.provided) {
         // Hapus existing relations
         await EventArtis.destroy({ where: { event_id: event.id }, transaction: t });
         
@@ -414,7 +389,7 @@ const updateEvent = async (req, res) => {
             aksi: 'event.ubah',
             entitas: 'event',
             entitas_id: event.id,
-            ringkasan: `Mengubah event "${lama.nama_event}": ${Object.keys(beda.sesudah).join(', ')}${artis_ids !== undefined ? ` (${artistIds.length} artis)` : ''}`,
+            ringkasan: `Mengubah event "${lama.nama_event}": ${Object.keys(beda.sesudah).join(', ')}${lineupInput.provided ? ` (${artistIds.length} artis${artisDibuat.length ? `, artis baru: ${artisDibuat.join(', ')}` : ''})` : ''}`,
             ...beda,
           },
           { transaction: t }
@@ -443,6 +418,9 @@ const updateEvent = async (req, res) => {
       data: normalizeEvent(event),
     });
   } catch (error) {
+    if (error instanceof LineupError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
     if (error.name === 'SequelizeValidationError') {
       return res.status(400).json({
         success: false,
