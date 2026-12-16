@@ -427,7 +427,7 @@ function renderPoster(item, index) {
 <rect width="800" height="1000" fill="url(#g)"/>${motif}
 <rect x="56" y="56" width="${pillW}" height="42" rx="21" fill="${pal.accent}"/>
 <text x="${56 + pillW / 2}" y="84" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="3" fill="#1F2937">${xml(item.kategori.toUpperCase())}</text>
-<text x="744" y="86" text-anchor="end" font-family="${FONT}" font-size="30" font-weight="800" letter-spacing="2" fill="${pal.ink}" opacity="0.85">DR STAR</text>
+<text x="744" y="86" text-anchor="end" font-family="${FONT}" font-size="30" font-weight="800" letter-spacing="2" fill="${pal.ink}" opacity="0.85">LOK-IN</text>
 ${titleSvg}
 <text x="56" y="787" font-family="Arial,sans-serif" font-size="24" font-weight="700" letter-spacing="3" fill="${pal.accent}">${xml(artis)}</text>
 <line x1="56" y1="852" x2="744" y2="852" stroke="${pal.ink}" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="9 9"/>

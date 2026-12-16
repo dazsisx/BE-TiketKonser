@@ -260,7 +260,7 @@ const jualOffline = async (req, res) => {
       }
       return res.status(201).json({
         success: true,
-        message: 'Transaksi dibuat. Minta pembeli memindai QR untuk membayar lewat Midtrans.',
+        message: 'Transaksi dibuat. Minta pembeli memindai QR untuk membayar non-tunai.',
         data: await bentukRespons(pesanan.id),
       });
     }
@@ -418,7 +418,7 @@ const cekStatusOffline = async (req, res) => {
       const status = await getTransactionStatus(pesanan.gateway_order_id);
       if (status) {
         if (Number(status.gross_amount) !== Number(pesanan.total_harga)) {
-          throw httpError(409, 'Nominal pembayaran di Midtrans tidak cocok dengan transaksi.');
+          throw httpError(409, 'Nominal pembayaran di payment gateway tidak cocok dengan transaksi.');
         }
         const hasil = await terapkanStatusGateway(pesanan.id, status.transaction_status, status.fraud_status);
         barusanLunas = hasil.barusanLunas;
@@ -504,7 +504,7 @@ const batalkanOffline = async (req, res) => {
         if (pesanan.metode_bayar === 'midtrans') {
           throw httpError(
             403,
-            'Transaksi Midtrans yang sudah lunas hanya bisa dibatalkan oleh admin (dana dikembalikan lewat Midtrans).'
+            'Transaksi non-tunai yang sudah lunas hanya bisa dibatalkan oleh admin (dana dikembalikan lewat payment gateway).'
           );
         }
         const umurJam = (Date.now() - new Date(pesanan.createdAt).getTime()) / 3600000;
@@ -531,7 +531,7 @@ const batalkanOffline = async (req, res) => {
           aksi: 'pesanan.batal_offline',
           entitas: 'pesanan',
           entitas_id: pesanan.id,
-          ringkasan: `Membatalkan transaksi offline #${pesanan.id} yang sudah lunas (${rupiah(pesanan.total_harga)}, ${pesanan.metode_bayar === 'midtrans' ? 'Midtrans' : 'tunai'}). Alasan: ${alasan}`,
+          ringkasan: `Membatalkan transaksi offline #${pesanan.id} yang sudah lunas (${rupiah(pesanan.total_harga)}, ${pesanan.metode_bayar === 'midtrans' ? 'Non-tunai' : 'tunai'}). Alasan: ${alasan}`,
           sebelum: { status_bayar: 'lunas' },
           sesudah: { status_bayar: 'ditolak', refund_status: pesanan.refund_status },
         },
@@ -549,11 +549,11 @@ const batalkanOffline = async (req, res) => {
     const perluRefundManual = ['menunggu', 'manual'].includes(akhir.refund_status);
     const message =
       akhir.refund_status === 'berhasil'
-        ? 'Transaksi dibatalkan dan dana sudah dikembalikan lewat Midtrans.'
+        ? 'Transaksi dibatalkan dan dana sudah dikembalikan lewat payment gateway.'
         : akhir.refund_status === 'menunggu'
-          ? 'Transaksi dibatalkan. Refund ke Midtrans belum terkonfirmasi; coba lagi dari menu Pesanan admin, atau kembalikan dana manual lewat dashboard Midtrans.'
+          ? 'Transaksi dibatalkan. Refund ke payment gateway belum terkonfirmasi; coba lagi dari menu Pesanan admin, atau kembalikan dana manual lewat dashboard payment gateway.'
           : akhir.refund_status === 'manual'
-            ? 'Transaksi dibatalkan. Dana pembeli harus dikembalikan manual lewat dashboard Midtrans; tandai selesai di menu Pesanan admin setelahnya.'
+            ? 'Transaksi dibatalkan. Dana pembeli harus dikembalikan manual lewat dashboard payment gateway; tandai selesai di menu Pesanan admin setelahnya.'
             : 'Transaksi dibatalkan dan stok dikembalikan.';
 
     return res.status(200).json({

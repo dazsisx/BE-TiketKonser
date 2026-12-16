@@ -102,7 +102,7 @@ test('Midtrans menolak refund (metode tidak mendukung) → status manual; tandai
   const r = await ctx.api(admin).post(`/pesanan/${p.id}/refund`, { alasan: 'pembeli minta' });
   assert.equal(r.status, 200);
   assert.equal(r.body.data.refund_status, 'manual');
-  assert.match(r.body.data.refund_catatan, /Midtrans menolak refund otomatis/);
+  assert.match(r.body.data.refund_catatan, /Payment gateway menolak refund otomatis/);
   assert.equal(r.body.data.status_bayar, 'ditolak'); // pesanan tetap dibatalkan, kuota kembali
 
   assert.equal((await ctx.api(admin).post(`/pesanan/${p.id}/refund/selesai`, {})).status, 400);

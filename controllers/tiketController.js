@@ -38,7 +38,7 @@ const ringkasan = (tiket, pesanan) => ({
 
 // @desc    Validasi QR tiket. mode "cek" hanya melihat, mode "gunakan" menandai terpakai.
 // @route   POST /api/tiket/validasi   body: { qr, mode }
-// @access  admin, admin_offline
+// @access  petugas_gate
 const validasiTiket = async (req, res) => {
   try {
     const { qr } = req.body || {};

@@ -10,7 +10,9 @@ const { Op, fn, col, where: sqlWhere } = require('sequelize');
 const { sequelize, User, Pesanan, ShiftKasir, EventPetugas } = require('../models');
 const { catat } = require('../services/auditService');
 
-const ROLE_FILTER = { petugas: 'admin_offline', pelanggan: 'pelanggan', admin: 'admin' };
+const ROLE_FILTER = { petugas: 'admin_offline', gate: 'petugas_gate', pelanggan: 'pelanggan', admin: 'admin' };
+// Role staf yang boleh dibuat/diubah dari aplikasi: kasir loket dan petugas gerbang.
+const ROLE_STAF = ['admin_offline', 'petugas_gate'];
 
 const httpError = (status, message) => {
   const err = new Error(message);
@@ -162,6 +164,8 @@ const listAkun = async (req, res) => {
       `SELECT COUNT(*) FILTER (WHERE role = 'pelanggan')::int                      AS pelanggan,
               COUNT(*) FILTER (WHERE role = 'admin_offline' AND aktif)::int        AS petugas_aktif,
               COUNT(*) FILTER (WHERE role = 'admin_offline' AND NOT aktif)::int    AS petugas_nonaktif,
+              COUNT(*) FILTER (WHERE role = 'petugas_gate' AND aktif)::int         AS gate_aktif,
+              COUNT(*) FILTER (WHERE role = 'petugas_gate' AND NOT aktif)::int     AS gate_nonaktif,
               COUNT(*) FILTER (WHERE role = 'admin')::int                          AS admin
          FROM users`
     );
@@ -192,13 +196,16 @@ const detailAkun = async (req, res) => {
 };
 
 // @route   POST /api/admin/akun   body: { nama, email, no_telepon?, password? }
-// Selalu membuat petugas loket (admin_offline). Tanpa password -> dibuatkan password sementara (ditampilkan SEKALI di respons ini).
+// Membuat petugas loket (admin_offline, default) atau petugas gerbang (petugas_gate, body.role). Tanpa password -> dibuatkan password sementara (ditampilkan SEKALI di respons ini).
 const buatAkunPetugas = async (req, res) => {
   try {
     const body = req.body || {};
     const nama = typeof body.nama === 'string' ? body.nama.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const telepon = typeof body.no_telepon === 'string' && body.no_telepon.trim() ? body.no_telepon.trim() : null;
+    const role = body.role === undefined || body.role === null || body.role === '' ? 'admin_offline' : body.role;
+    if (!ROLE_STAF.includes(role)) throw httpError(400, 'Role harus admin_offline atau petugas_gate.');
+    const labelRole = role === 'petugas_gate' ? 'petugas gate' : 'petugas loket';
 
     if (nama.length < 2 || nama.length > 100) throw httpError(400, 'Nama harus 2-100 karakter.');
     if (!EMAIL_RE.test(email) || email.length > 150) throw httpError(400, 'Format email tidak valid.');
@@ -210,15 +217,15 @@ const buatAkunPetugas = async (req, res) => {
 
     const user = await sequelize.transaction(async (t) => {
       if (await emailAda(email, { transaction: t })) throw httpError(409, 'Email sudah terdaftar.');
-      const baru = await User.create({ nama, email, no_telepon: telepon, password, role: 'admin_offline' }, { transaction: t });
+      const baru = await User.create({ nama, email, no_telepon: telepon, password, role }, { transaction: t });
       await catat(
         req,
         {
           aksi: 'akun.buat',
           entitas: 'akun',
           entitas_id: baru.id,
-          ringkasan: `Membuat akun petugas loket ${nama} (${email})`,
-          sesudah: { nama, email, role: 'admin_offline' },
+          ringkasan: `Membuat akun ${labelRole} ${nama} (${email})`,
+          sesudah: { nama, email, role },
         },
         { transaction: t }
       );
@@ -243,7 +250,7 @@ const ubahAkunPetugas = async (req, res) => {
     const body = req.body || {};
     const user = await sequelize.transaction(async (t) => {
       const akun = await cariAkun(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
-      if (akun.role !== 'admin_offline') throw httpError(400, 'Hanya akun petugas loket yang bisa diubah dari sini.');
+      if (!ROLE_STAF.includes(akun.role)) throw httpError(400, 'Hanya akun petugas (loket/gate) yang bisa diubah dari sini.');
 
       const sebelum = { nama: akun.nama, email: akun.email, no_telepon: akun.no_telepon };
       const nilai = {};
@@ -374,8 +381,8 @@ const resetPasswordPetugas = async (req, res) => {
 
     const user = await sequelize.transaction(async (t) => {
       const akun = await cariAkun(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
-      if (akun.role !== 'admin_offline') {
-        throw httpError(400, 'Reset password dari sini hanya untuk petugas loket. Pelanggan memakai fitur "Lupa kata sandi".');
+      if (!ROLE_STAF.includes(akun.role)) {
+        throw httpError(400, 'Reset password dari sini hanya untuk petugas loket/gate. Pelanggan memakai fitur "Lupa kata sandi".');
       }
       await akun.update({ password, token_valid_sejak: new Date() }, { transaction: t });
       await catat(

@@ -134,10 +134,10 @@ const kirimRefundGateway = async (pesanan, sumber) => {
         refund_status: 'berhasil',
         refund_pada: new Date(),
         refund_ref: kunciRefund(pesanan.id),
-        refund_catatan: 'Midtrans mencatat transaksi ini sudah di-refund.',
+        refund_catatan: 'Payment gateway mencatat transaksi ini sudah di-refund.',
         payment_status: status.transaction_status,
       },
-      `Refund pesanan #${pesanan.id} terkonfirmasi di Midtrans (${rupiah(pesanan.total_harga)})`
+      `Refund pesanan #${pesanan.id} terkonfirmasi di payment gateway (${rupiah(pesanan.total_harga)})`
     );
   }
 
@@ -147,9 +147,9 @@ const kirimRefundGateway = async (pesanan, sumber) => {
     return simpan(
       {
         refund_status: 'manual',
-        refund_catatan: `Midtrans tidak mencatat pembayaran yang berhasil untuk pesanan ini (status: ${kondisi}), jadi tidak ada dana yang bisa dikembalikan lewat Midtrans. Pastikan dulu apakah pembeli memang sudah membayar, lalu tandai selesai.`,
+        refund_catatan: `Payment gateway tidak mencatat pembayaran yang berhasil untuk pesanan ini (status: ${kondisi}), jadi tidak ada dana yang bisa dikembalikan lewat payment gateway. Pastikan dulu apakah pembeli memang sudah membayar, lalu tandai selesai.`,
       },
-      `Refund pesanan #${pesanan.id} perlu ditangani manual: Midtrans tidak mencatat pembayaran (status ${kondisi})`
+      `Refund pesanan #${pesanan.id} perlu ditangani manual: payment gateway tidak mencatat pembayaran (status ${kondisi})`
     );
   }
 
@@ -169,16 +169,16 @@ const kirimRefundGateway = async (pesanan, sumber) => {
         refund_catatan: null,
         payment_status: 'refund',
       },
-      `Refund pesanan #${pesanan.id} disetujui Midtrans (${rupiah(pesanan.total_harga)})`
+      `Refund pesanan #${pesanan.id} disetujui payment gateway (${rupiah(pesanan.total_harga)})`
     );
   }
   if (hasil.definitif) {
     return simpan(
       {
         refund_status: 'manual',
-        refund_catatan: `Midtrans menolak refund otomatis: ${hasil.pesan} Kembalikan dana lewat dashboard Midtrans atau cara lain, lalu tandai selesai.`,
+        refund_catatan: `Payment gateway menolak refund otomatis: ${hasil.pesan} Kembalikan dana lewat dashboard payment gateway atau cara lain, lalu tandai selesai.`,
       },
-      `Refund pesanan #${pesanan.id} ditolak Midtrans, perlu manual: ${hasil.pesan}`
+      `Refund pesanan #${pesanan.id} ditolak payment gateway, perlu manual: ${hasil.pesan}`
     );
   }
   // belum jelas: tetap 'menunggu', bisa dicoba lagi
@@ -225,7 +225,7 @@ const ajukanRefundOnline = async (pesananId, { alasan, req }) => {
       aktorId: req.user.id,
       alasan: teksAlasan,
       refundStatus: lewatGateway ? 'menunggu' : 'manual',
-      refundCatatan: lewatGateway ? null : 'Pembayaran manual (bukan Midtrans): kembalikan dana lewat transfer lalu tandai selesai.',
+      refundCatatan: lewatGateway ? null : 'Pembayaran manual (bukan payment gateway): kembalikan dana lewat transfer lalu tandai selesai.',
     });
 
     await catat(
@@ -260,7 +260,7 @@ const ajukanRefundOnline = async (pesananId, { alasan, req }) => {
 const tandaiRefundSelesai = async (pesananId, { referensi, catatan, req }) => {
   const ref = typeof referensi === 'string' ? referensi.trim() : '';
   if (ref.length < 3 || ref.length > 100) {
-    throw httpError(400, 'Referensi pengembalian dana wajib diisi (3-100 karakter), mis. nomor transfer atau ID refund Midtrans.');
+    throw httpError(400, 'Referensi pengembalian dana wajib diisi (3-100 karakter), mis. nomor transfer atau ID refund payment gateway.');
   }
   const cat = typeof catatan === 'string' ? catatan.trim().slice(0, 300) : '';
 
@@ -319,7 +319,7 @@ const tanganiNotifikasiRefund = async (pesananId, notifikasi) => {
           aksi: 'pesanan.refund_sebagian',
           entitas: 'pesanan',
           entitas_id: pesanan.id,
-          ringkasan: `Midtrans melaporkan refund SEBAGIAN untuk pesanan #${pesanan.id}. Tiket tidak diubah otomatis; periksa dashboard Midtrans.`,
+          ringkasan: `Payment gateway melaporkan refund SEBAGIAN untuk pesanan #${pesanan.id}. Tiket tidak diubah otomatis; periksa dashboard payment gateway.`,
           sesudah: { refund_amount: notifikasi.refund_amount ?? null },
         },
         { transaction: t }
@@ -345,7 +345,7 @@ const tanganiNotifikasiRefund = async (pesananId, notifikasi) => {
             aksi: 'pesanan.refund_gateway',
             entitas: 'pesanan',
             entitas_id: pesanan.id,
-            ringkasan: `Midtrans mengonfirmasi refund pesanan #${pesanan.id} (${rupiah(pesanan.total_harga)})`,
+            ringkasan: `Payment gateway mengonfirmasi refund pesanan #${pesanan.id} (${rupiah(pesanan.total_harga)})`,
             sebelum,
             sesudah: { refund_status: 'berhasil' },
           },
@@ -360,9 +360,9 @@ const tanganiNotifikasiRefund = async (pesananId, notifikasi) => {
     try {
       await batalkanPesananLunas(pesanan, t, {
         aktorId: null,
-        alasan: 'Refund penuh dilakukan lewat dashboard Midtrans',
+        alasan: 'Refund penuh dilakukan lewat dashboard payment gateway',
         refundStatus: 'berhasil',
-        refundCatatan: 'Refund dilakukan di luar aplikasi (dashboard Midtrans); dibatalkan otomatis oleh notifikasi Midtrans.',
+        refundCatatan: 'Refund dilakukan di luar aplikasi (dashboard payment gateway); dibatalkan otomatis oleh notifikasi payment gateway.',
       });
       await pesanan.update({ payment_status: 'refund', refund_ref: `MIDTRANS-${notifikasi.refund_chargeback_id ?? 'NOTIF'}` }, { transaction: t });
       await catat(
@@ -371,7 +371,7 @@ const tanganiNotifikasiRefund = async (pesananId, notifikasi) => {
           aksi: 'pesanan.refund_dashboard',
           entitas: 'pesanan',
           entitas_id: pesanan.id,
-          ringkasan: `Pesanan #${pesanan.id} dibatalkan otomatis: Midtrans melaporkan refund penuh yang dilakukan di dashboard Midtrans (${rupiah(pesanan.total_harga)})`,
+          ringkasan: `Pesanan #${pesanan.id} dibatalkan otomatis: payment gateway melaporkan refund penuh yang dilakukan di dashboard payment gateway (${rupiah(pesanan.total_harga)})`,
           sebelum: { status_bayar: 'lunas' },
           sesudah: { status_bayar: 'ditolak', refund_status: 'berhasil' },
         },
@@ -387,7 +387,7 @@ const tanganiNotifikasiRefund = async (pesananId, notifikasi) => {
           aksi: 'pesanan.refund_konflik',
           entitas: 'pesanan',
           entitas_id: pesanan.id,
-          ringkasan: `PERLU DICEK: Midtrans melaporkan refund penuh pesanan #${pesanan.id}, tetapi tiketnya sudah dipindai sehingga pesanan tidak dibatalkan otomatis.`,
+          ringkasan: `PERLU DICEK: payment gateway melaporkan refund penuh pesanan #${pesanan.id}, tetapi tiketnya sudah dipindai sehingga pesanan tidak dibatalkan otomatis.`,
         },
         { transaction: t }
       );

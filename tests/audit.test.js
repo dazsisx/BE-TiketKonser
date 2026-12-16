@@ -40,7 +40,7 @@ test('setujui pembayaran Midtrans yang belum tercatat bayar: wajib catatan; ters
   const [e] = await log({ aksi: 'pesanan.verifikasi_setujui', entitas_id: p.id });
   assert.equal(e.user_id, admin.id);
   assert.equal(e.sesudah.override_gateway, true);
-  assert.match(e.ringkasan, /TANPA pembayaran tercatat di Midtrans/);
+  assert.match(e.ringkasan, /TANPA pembayaran tercatat di payment gateway/);
   assert.match(e.ringkasan, /Bukti transfer dicek manual/);
 
   // klik ulang: tidak ada audit ganda dan tiket tidak ganda

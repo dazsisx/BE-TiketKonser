@@ -153,7 +153,7 @@ const csvCell = (value) => {
   return `"${aman.replace(/"/g, '""')}"`;
 };
 const formatWaktu = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
-const labelMetode = { tunai: 'Tunai', midtrans: 'Midtrans', transfer_manual: 'Transfer manual' };
+const labelMetode = { tunai: 'Tunai', midtrans: 'Non-tunai', transfer_manual: 'Transfer manual' };
 
 // @route   GET /api/admin/laporan/csv?jenis=penjualan|refund&dari=&sampai=&event_id=&channel=
 // penjualan (default): satu baris per pesanan LUNAS tidak dibatalkan. refund: satu baris per pesanan yang dibatalkan/di-refund

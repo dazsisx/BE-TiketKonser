@@ -102,7 +102,7 @@ const getTransactionStatus = async (orderId) => {
   
   // Tangani 403 Access Denied secara khusus
   if (response.status === 403) {
-    const error = new Error(result?.error_message || 'Access denied - kredensial Midtrans tidak valid');
+    const error = new Error(result?.error_message || 'Access denied - kredensial payment gateway tidak valid');
     error.status = 403;
     throw error;
   }
@@ -185,7 +185,7 @@ const refundTransaction = async (orderId, { refundKey, amount, reason }) => {
     ok: false,
     definitif: !sementara,
     kode,
-    pesan: (body && body.status_message) || `Midtrans menolak refund (status ${kode}).`,
+    pesan: (body && body.status_message) || `Payment gateway menolak refund (status ${kode}).`,
     data: body,
   };
 };

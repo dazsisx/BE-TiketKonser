@@ -141,7 +141,7 @@ test('CSV: kolom "Metode bayar", hanya transaksi lunas, total cocok, proteksi ru
   // kolom: total (index 9) dijumlah = 1.450.000; metode (10) hanya Tunai/Midtrans; status (11) hanya lunas
   const cells = lines.slice(1).map((l) => l.match(/"((?:[^"]|"")*)"/g).map((c) => c.slice(1, -1).replace(/""/g, '"')));
   assert.equal(cells.reduce((a, c) => a + Number(c[9]), 0), 1450000);
-  assert.deepEqual([...new Set(cells.map((c) => c[10]))].sort(), ['Midtrans', 'Tunai']);
+  assert.deepEqual([...new Set(cells.map((c) => c[10]))].sort(), ['Non-tunai', 'Tunai']);
   assert.deepEqual([...new Set(cells.map((c) => c[11]))], ['lunas']);
   assert.ok(cells.some((c) => c[3] === `'=HYPERLINK("x")`), 'sel berawalan = diberi apostrof');
   assert.equal(cells.filter((c) => c[10] === 'Tunai').length, 4);

@@ -204,7 +204,7 @@ const unduhLaporanCsv = async (req, res) => {
       [
         r.id, formatWaktu.format(new Date(r.created_at)), r.kode_tiket ?? '', r.nama_pembeli ?? '', r.no_telepon_pembeli ?? '',
         r.email_pembeli ?? '', r.nama_event, r.nama_kelas, r.jumlah, Number(r.total_harga),
-        r.metode === 'midtrans' ? 'Midtrans' : 'Tunai', r.status_bayar, r.petugas ?? '',
+        r.metode === 'midtrans' ? 'Non-tunai' : 'Tunai', r.status_bayar, r.petugas ?? '',
       ].map(csvCell).join(',')
     );
 

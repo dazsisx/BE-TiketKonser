@@ -45,7 +45,7 @@ const User = sequelize.define('User', {
     type: DataTypes.STRING(20),
     defaultValue: 'pelanggan',
     validate: {
-      isIn: { args: [['admin', 'admin_offline', 'pelanggan']], msg: 'Role tidak valid' },
+      isIn: { args: [['admin', 'admin_offline', 'petugas_gate', 'pelanggan']], msg: 'Role tidak valid' },
     },
   },
   // Akun nonaktif tidak bisa login dan token lamanya ditolak (lihat migrations/20261205_admin_utama_akun_audit_refund.sql).

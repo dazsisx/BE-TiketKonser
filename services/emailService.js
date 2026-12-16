@@ -1,7 +1,7 @@
 // services/emailService.js
 const { Resend } = require("resend");
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "DRStar <no-reply@drstar.id>";
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "Lok-in <no-reply@drstar.id>";
 let resend;
 
 function getResendClient() {
@@ -20,7 +20,7 @@ function buildOtpEmailHtml(
   expiryMinutes,
   {
     judul = "Verifikasi Ubah Kata Sandi",
-    intro = "Halo, kami menerima permintaan untuk mengatur ulang kata sandi akun DRStar kamu. Gunakan kode verifikasi di bawah ini:",
+    intro = "Halo, kami menerima permintaan untuk mengatur ulang kata sandi akun Lok-in kamu. Gunakan kode verifikasi di bawah ini:",
     abaikan = "Jika kamu tidak meminta perubahan kata sandi, abaikan saja email ini.",
   } = {}
 ) {
@@ -44,14 +44,14 @@ function buildOtpEmailHtml(
           Kode ini akan kedaluwarsa dalam <strong>${expiryMinutes} menit</strong>.
         </p>
         <p style="margin:0; font-size:13px; color:#6B7280;">
-          Demi keamanan akunmu, jangan bagikan kode ini kepada siapa pun, termasuk pihak yang mengaku dari DRStar.
+          Demi keamanan akunmu, jangan bagikan kode ini kepada siapa pun, termasuk pihak yang mengaku dari Lok-in.
         </p>
         <p style="margin:24px 0 0; font-size:13px; color:#9CA3AF;">
           ${abaikan}
         </p>
       </div>
       <div style="padding: 16px 32px; border-top:1px solid #E5E7EB; font-size:12px; color:#9CA3AF;">
-        &copy; ${new Date().getFullYear()} DRStar. Seluruh hak cipta dilindungi.
+        &copy; ${new Date().getFullYear()} Lok-in. Seluruh hak cipta dilindungi.
       </div>
     </div>
   </div>`;
@@ -62,7 +62,7 @@ async function sendOtpEmail({ to, otp, expiryMinutes }) {
   const { error } = await getResendClient().emails.send({
     from: FROM_EMAIL,
     to,
-    subject: "Kode Verifikasi Ubah Kata Sandi - DRStar",
+    subject: "Kode Verifikasi Ubah Kata Sandi - Lok-in",
     html: buildOtpEmailHtml(otp, expiryMinutes),
   });
 
@@ -76,7 +76,7 @@ async function sendCekPesananOtpEmail({ to, otp, expiryMinutes }) {
   const { error } = await getResendClient().emails.send({
     from: FROM_EMAIL,
     to,
-    subject: "Kode Verifikasi Cek Pesanan - DRStar",
+    subject: "Kode Verifikasi Cek Pesanan - Lok-in",
     html: buildOtpEmailHtml(otp, expiryMinutes, {
       judul: "Verifikasi Cek Pesanan",
       intro: "Halo, seseorang meminta untuk melihat pesanan tiket yang terhubung dengan email atau nomor HP kamu. Gunakan kode verifikasi di bawah ini:",
@@ -147,7 +147,7 @@ async function sendEtiketEmail({ to, namaPembeli, event, kategori, pesanan, tike
         <p style="margin:0; font-size:13px; line-height:1.6; color:#6B7280;">Tunjukkan QR di atas kepada petugas di pintu masuk. Setiap QR hanya bisa dipakai satu kali.</p>
       </div>
       <div style="padding: 16px 32px; border-top:1px solid #E5E7EB; font-size:12px; color:#9CA3AF;">
-        &copy; ${new Date().getFullYear()} DRStar. Seluruh hak cipta dilindungi.
+        &copy; ${new Date().getFullYear()} Lok-in. Seluruh hak cipta dilindungi.
       </div>
     </div>
   </div>`;
@@ -155,7 +155,7 @@ async function sendEtiketEmail({ to, namaPembeli, event, kategori, pesanan, tike
   const { error } = await getResendClient().emails.send({
     from: FROM_EMAIL,
     to,
-    subject: `E-tiket ${event?.nama_event ?? "DRStar"} - DRStar`,
+    subject: `E-tiket ${event?.nama_event ?? "Lok-in"} - Lok-in`,
     html,
     attachments,
   });

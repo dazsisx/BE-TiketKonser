@@ -3,7 +3,7 @@ const router = express.Router();
 const { validasiTiket } = require('../controllers/tiketController');
 const { protect, authorize, ROLES } = require('../middleware/authMiddleware');
 
-// Hanya petugas yang boleh memvalidasi tiket (role dibaca dari database lewat `protect`)
-router.post('/validasi', protect, authorize(ROLES.ADMIN, ROLES.ADMIN_OFFLINE), validasiTiket);
+// Pemindaian tiket: hanya petugas gerbang (petugas_gate). Admin dan kasir loket tidak memindai.
+router.post('/validasi', protect, authorize(ROLES.PETUGAS_GATE), validasiTiket);
 
 module.exports = router;

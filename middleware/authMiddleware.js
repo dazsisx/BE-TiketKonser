@@ -5,6 +5,7 @@ const { User } = require('../models');
 const ROLES = {
   ADMIN: 'admin',
   ADMIN_OFFLINE: 'admin_offline',
+  PETUGAS_GATE: 'petugas_gate', // hanya memindai tiket di gerbang
   PELANGGAN: 'pelanggan',
 };
 

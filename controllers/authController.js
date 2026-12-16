@@ -88,7 +88,7 @@ const register = async (req, res) => {
 };
 
 // Aktivitas login hanya dicatat untuk akun staf (admin & petugas loket); login pelanggan tidak dicatat.
-const akunStaf = (user) => user && (user.role === 'admin' || user.role === 'admin_offline');
+const akunStaf = (user) => user && (user.role === 'admin' || user.role === 'admin_offline' || user.role === 'petugas_gate');
 
 // @desc    Login user (admin & pelanggan)
 // @route   POST /api/auth/login   (dibatasi middleware/loginRateLimit.js: hanya percobaan gagal yang dihitung)

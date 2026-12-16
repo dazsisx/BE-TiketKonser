@@ -8,8 +8,8 @@ const { getTransactionStatus, cancelTransaction, isConfigured } = require('./mid
 
 // Masa berlaku pembayaran online (menit). Ubah lewat .env: ONLINE_PAYMENT_EXPIRY_MINUTES=15
 const ONLINE_EXPIRY_MENIT = Number(process.env.ONLINE_PAYMENT_EXPIRY_MINUTES) || 30;
-const GRACE_MENIT = 1; // toleransi selisih jam dengan Midtrans
-const HARD_LIMIT_MENIT = 5; // lewat batas ini + Midtrans masih "pending" → paksa batal
+const GRACE_MENIT = 1; // toleransi selisih jam dengan payment gateway
+const HARD_LIMIT_MENIT = 5; // lewat batas ini + payment gateway masih "pending" → paksa batal
 const INTERVAL_MS = 60 * 1000;
 
 let berjalan = false;

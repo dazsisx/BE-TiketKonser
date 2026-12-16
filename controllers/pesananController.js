@@ -145,7 +145,7 @@ const buatPesanan = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: 'Pesanan berhasil dibuat. Lanjutkan pembayaran melalui Midtrans.',
+      message: 'Pesanan berhasil dibuat. Lanjutkan pembayaran melalui pembayaran online.',
       data: pesanan.pesanan,
     });
   } catch (error) {
@@ -196,7 +196,7 @@ const uploadBuktiBayar = async (req, res) => {
     if (pesanan.gateway_order_id) {
       return res.status(400).json({
         success: false,
-        message: 'Pesanan ini menggunakan pembayaran online. Selesaikan pembayaran melalui Midtrans.',
+        message: 'Pesanan ini menggunakan pembayaran online. Selesaikan pembayaran melalui pembayaran online.',
       });
     }
 
@@ -324,7 +324,7 @@ const verifikasiPembayaran = async (req, res) => {
     let overrideGateway = false;
     if (aksi === 'setujui' && awal.status_bayar === 'pending' && awal.gateway_order_id) {
       let dibayar = false;
-      let alasanTakTerkonfirmasi = 'Midtrans belum mencatat pembayaran untuk pesanan ini';
+      let alasanTakTerkonfirmasi = 'Payment gateway belum mencatat pembayaran untuk pesanan ini';
       try {
         const statusGateway = await getTransactionStatus(awal.gateway_order_id);
         dibayar =
@@ -332,10 +332,10 @@ const verifikasiPembayaran = async (req, res) => {
           (statusGateway.transaction_status === 'settlement' ||
             (statusGateway.transaction_status === 'capture' && statusGateway.fraud_status === 'accept'));
         if (statusGateway && !dibayar) {
-          alasanTakTerkonfirmasi = `Midtrans mencatat status "${statusGateway.transaction_status}" untuk pesanan ini`;
+          alasanTakTerkonfirmasi = `Payment gateway mencatat status "${statusGateway.transaction_status}" untuk pesanan ini`;
         }
       } catch (error) {
-        alasanTakTerkonfirmasi = 'Status pembayaran di Midtrans tidak bisa dicek saat ini';
+        alasanTakTerkonfirmasi = 'Status pembayaran di payment gateway tidak bisa dicek saat ini';
       }
       if (!dibayar) {
         if (catatan.length < 5) {
@@ -368,7 +368,7 @@ const verifikasiPembayaran = async (req, res) => {
           ringkasan:
             `${aksi === 'setujui' ? 'Menyetujui' : 'Menolak'} pembayaran pesanan #${id} ` +
             `(${rupiah(h.pesanan.total_harga)}, ${h.pesanan.jumlah} tiket)` +
-            (overrideGateway ? ' TANPA pembayaran tercatat di Midtrans (override)' : '') +
+            (overrideGateway ? ' TANPA pembayaran tercatat di payment gateway (override)' : '') +
             (catatan ? `. Catatan: ${catatan}` : ''),
           sebelum: { status_bayar: 'pending' },
           sesudah: {
@@ -443,8 +443,8 @@ const refundPesanan = async (req, res) => {
     const pesanan = await ajukanRefundOnline(Number(req.params.id), { alasan: (req.body || {}).alasan, req });
 
     const pesan = {
-      berhasil: 'Pesanan dibatalkan dan dana sudah dikembalikan lewat Midtrans.',
-      menunggu: 'Pesanan dibatalkan. Refund ke Midtrans belum terkonfirmasi; coba lagi dari daftar pesanan.',
+      berhasil: 'Pesanan dibatalkan dan dana sudah dikembalikan lewat payment gateway.',
+      menunggu: 'Pesanan dibatalkan. Refund ke payment gateway belum terkonfirmasi; coba lagi dari daftar pesanan.',
       manual: 'Pesanan dibatalkan. Dana harus dikembalikan manual; tandai selesai setelah dana dikembalikan.',
     }[pesanan.refund_status];
 
