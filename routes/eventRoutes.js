@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const {
-  getKategoriEvent,
   getAllEvent,
   getEventById,
   createEvent,
@@ -10,11 +9,22 @@ const {
   tutupEvent,
   bukaEvent,
 } = require('../controllers/eventController');
+const {
+  getKategoriEvent,
+  buatKategoriEvent,
+  ubahKategoriEvent,
+  hapusKategoriEvent,
+} = require('../controllers/kategoriEventController');
 const { protect, adminOnly } = require('../middleware/authMiddleware');
 const { upload, uploadToCloudinary, handleUploadError } = require('../middleware/uploadMiddleware');
 
 // GET /api/event/kategori     — daftar kategori + jumlah acara (publik; harus sebelum /:id)
 router.get('/kategori', getKategoriEvent);
+
+// POST/PUT/DELETE /api/event/kategori[/:id] — CRUD kategori event (admin). DELETE ?alihkan=<id|none> memindahkan acara yang memakainya.
+router.post('/kategori', protect, adminOnly, buatKategoriEvent);
+router.put('/kategori/:id', protect, adminOnly, ubahKategoriEvent);
+router.delete('/kategori/:id', protect, adminOnly, hapusKategoriEvent);
 
 // GET /api/event              — semua event (publik)
 router.get('/', getAllEvent);

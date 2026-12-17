@@ -19,6 +19,8 @@ const wishlistRoutes = require('./routes/wishlistRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const notifikasiRoutes = require('./routes/notifikasiRoutes');
 const { pastikanSkema } = require('./utils/cekSkema');
+const { pastikanKategoriAwal } = require('./services/kategoriEventService');
+const { getClient, usesLocalDisk, bucketFor } = require('./utils/supabaseStorage');
 const { assertQrSecret } = require('./services/tiketService');
 const { kadaluarsakanSemuaLewat } = require('./services/pembayaranService');
 
@@ -110,6 +112,11 @@ const startServer = async () => {
     // Set DB_SYNC_ALTER=true only when intentionally updating an existing schema.
     await sequelize.sync({ alter: process.env.DB_SYNC_ALTER === 'true' });
     console.log('✅ Database siap digunakan.');
+    if (usesLocalDisk()) console.warn('⚠️  UPLOAD_DRIVER=local: poster/foto disimpan di folder uploads, BUKAN di Supabase Storage.');
+    else if (!getClient()) console.warn('⚠️  SUPABASE_URL / SUPABASE_SECRET_KEY belum diisi di .env: upload poster/foto akan gagal.');
+    else console.log(`✅ Upload file → Supabase Storage (event: ${bucketFor('event')}, artis: ${bucketFor('artis')}, bukti bayar: ${bucketFor('bukti_bayar')}).`);
+    // Tabel kategori_event baru dibuat sync() masih kosong bila migrasi belum dijalankan: isi dengan kategori bawaan.
+    await pastikanKategoriAwal().catch((e) => console.warn('Pengisian kategori awal gagal:', e.message));
 
     // Kode ini butuh kolom/tabel dari migrations/20261205_admin_utama_akun_audit_refund.sql; sync() tidak menambah kolom ke tabel lama.
     try {

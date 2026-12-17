@@ -2,28 +2,18 @@ const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
 const { UPLOAD_ROOT, toPublicPath } = require('../utils/uploadPaths');
+const { uploadBuffer, usesLocalDisk } = require('../utils/supabaseStorage');
 
-// Tentukan folder tujuan (absolut, di bawah UPLOAD_ROOT) berdasarkan base URL route
-// (menggantikan folder Cloudinary tiket-konser/artis, /event, /bukti_bayar)
-const getUploadFolder = (req) => {
-  if (req.baseUrl.includes('artis')) return path.join(UPLOAD_ROOT, 'artis');
-  if (req.baseUrl.includes('event')) return path.join(UPLOAD_ROOT, 'event');
-  if (req.baseUrl.includes('pesanan')) return path.join(UPLOAD_ROOT, 'bukti_bayar');
-  return path.join(UPLOAD_ROOT, 'lainnya');
+// Nama folder tujuan berdasarkan base URL route (di bucket Supabase, atau di be/uploads bila UPLOAD_DRIVER=local)
+const getFolderName = (req) => {
+  if (req.baseUrl.includes('artis')) return 'artis';
+  if (req.baseUrl.includes('event')) return 'event';
+  if (req.baseUrl.includes('pesanan')) return 'bukti_bayar';
+  return 'lainnya';
 };
 
-// Simpan langsung ke disk, per-folder sesuai route
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const folder = getUploadFolder(req);
-    fs.mkdirSync(folder, { recursive: true }); // auto-create kalau belum ada
-    cb(null, folder);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    cb(null, uniqueSuffix + path.extname(file.originalname));
-  },
-});
+// File ditahan di memori lalu diunggah ke Supabase Storage oleh uploadToStorage (tidak menulis ke disk server)
+const storage = multer.memoryStorage();
 
 // Filter hanya file gambar
 const fileFilter = (req, file, cb) => {
@@ -55,17 +45,31 @@ const avatarUpload = multer({
 });
 
 /**
- * Middleware setelah multer: timpa req.file.path (path absolut lokal)
- * jadi path publik yang bisa diakses via express.static.
- * Controller yang baca req.file.path tidak perlu diubah.
- * (Nama `uploadToCloudinary` dipertahankan agar route tidak berubah.)
+ * Middleware setelah multer: unggah file ke Supabase Storage lalu timpa req.file.path dengan URL publiknya
+ * (https://<project>.supabase.co/storage/v1/object/public/<bucket>/event/172xxx.jpg).
+ * Controller yang membaca req.file.path tidak perlu diubah. Bila gagal, request dihentikan dengan 500
+ * (tidak diam-diam menyimpan ke disk). `uploadToCloudinary` dipertahankan sebagai alias agar route tidak berubah.
  */
-const uploadToCloudinary = (req, res, next) => {
+const uploadToStorage = async (req, res, next) => {
   if (!req.file) return next();
 
-  req.file.path = toPublicPath(req.file.path); // contoh: /uploads/artis/172xxx-123.jpg
-
-  next();
+  try {
+    const folder = getFolderName(req);
+    if (usesLocalDisk()) {
+      const dir = path.join(UPLOAD_ROOT, folder);
+      fs.mkdirSync(dir, { recursive: true });
+      const abs = path.join(dir, `${Date.now()}-${Math.round(Math.random() * 1e9)}${path.extname(req.file.originalname)}`);
+      fs.writeFileSync(abs, req.file.buffer);
+      req.file.path = toPublicPath(abs); // contoh: /uploads/artis/172xxx-123.jpg
+    } else {
+      req.file.path = await uploadBuffer(folder, req.file);
+    }
+    req.file.buffer = undefined; // lepaskan memori
+    return next();
+  } catch (error) {
+    console.error('Upload file gagal:', error.message);
+    return res.status(500).json({ success: false, message: 'Gagal menyimpan file ke penyimpanan. Coba lagi beberapa saat.' });
+  }
 };
 
 // Error handler untuk multer (tidak berubah)
@@ -91,4 +95,4 @@ const handleUploadError = (err, req, res, next) => {
   next();
 };
 
-module.exports = { upload, avatarUpload, uploadToCloudinary, handleUploadError };
+module.exports = { upload, avatarUpload, uploadToStorage, uploadToCloudinary: uploadToStorage, handleUploadError };

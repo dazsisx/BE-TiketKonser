@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { parseStorageUrl, removeStorageObject } = require('./supabaseStorage');
 
 /**
  * Satu-satunya sumber kebenaran lokasi folder upload.
@@ -44,6 +45,7 @@ const resolveUploadFile = (stored) => {
  * @returns {Promise<boolean>} true jika ada file yang benar-benar terhapus
  */
 const removeUploadFile = async (stored) => {
+  if (parseStorageUrl(stored)) return removeStorageObject(stored); // file di Supabase Storage
   const abs = resolveUploadFile(stored);
   if (!abs) return false;
 
@@ -63,7 +65,7 @@ const removeUploadFile = async (stored) => {
  * isUsed: async () => boolean, dijalankan setelah operasi DB berhasil.
  */
 const removeUploadFileIfUnused = async (stored, isUsed) => {
-  if (!resolveUploadFile(stored)) return false;
+  if (!resolveUploadFile(stored) && !parseStorageUrl(stored)) return false;
   try {
     if (await isUsed()) return false;
   } catch (error) {

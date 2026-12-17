@@ -1,6 +1,5 @@
 const { DataTypes } = require('sequelize');
 const sequelize = require('../config/database');
-const { LABELS } = require('../utils/kategoriEvent');
 const { MAX_LENGTH: KOTA_MAX } = require('../utils/kotaEvent');
 
 const Event = sequelize.define('Event', {
@@ -65,14 +64,11 @@ const Event = sequelize.define('Event', {
     allowNull: true,
     defaultValue: null,
   },
-  // Jenis event untuk halaman kategori. NULL = belum dikategorikan.
+  // Jenis event untuk halaman kategori = label di tabel kategori_event (FK + validasi di controller). NULL = belum dikategorikan.
   kategori_event: {
     type: DataTypes.STRING(30),
     allowNull: true,
     defaultValue: null,
-    validate: {
-      isIn: { args: [LABELS], msg: `Kategori event harus salah satu dari: ${LABELS.join(', ')}` },
-    },
   },
   status: {
     type: DataTypes.ENUM('draft', 'aktif', 'ditutup', 'selesai'),

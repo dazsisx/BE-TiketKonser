@@ -2,6 +2,7 @@ const sequelize = require('../config/database');
 const User = require('./User');
 const Artis = require('./Artis');
 const Event = require('./Event');
+const KategoriEvent = require('./KategoriEvent');
 const EventArtis = require('./EventArtis');
 const KategoriTiket = require('./KategoriTiket');
 const Pesanan = require('./Pesanan');
@@ -96,6 +97,7 @@ module.exports = {
   User,
   Artis,
   Event,
+  KategoriEvent,
   EventArtis,
   KategoriTiket,
   Pesanan,
