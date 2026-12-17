@@ -13,6 +13,8 @@ const BATAS = { label: 30, slug: 60, ikon: 40, tagline: 160, deskripsi: 500 };
 const KELOMPOK_KEYS = KELOMPOK_EVENT.map((k) => k.key);
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const IKON_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+// "semua" dipakai FE untuk halaman gabungan /kategori/semua, jadi tidak boleh jadi slug kategori.
+const SLUG_TERPAKAI_FE = ['semua'];
 const FIELD_AUDIT = ['label', 'slug', 'kelompok', 'ikon', 'tagline', 'deskripsi'];
 
 class InputError extends Error {
@@ -52,6 +54,9 @@ function bacaInput(body, lama) {
   if (ada('slug')) baru.slug = rapikan(body.slug).toLowerCase() || buatSlug(baru.label);
   if (!baru.slug || !SLUG_RE.test(baru.slug) || baru.slug.length > BATAS.slug) {
     throw new InputError('Slug hanya boleh huruf kecil, angka, dan tanda hubung (contoh: musik-live).');
+  }
+  if (SLUG_TERPAKAI_FE.includes(baru.slug)) {
+    throw new InputError(`Slug "${baru.slug}" dicadangkan untuk halaman gabungan semua acara. Gunakan slug lain.`);
   }
   if (ada('kelompok')) {
     const kelompok = rapikan(body.kelompok);
